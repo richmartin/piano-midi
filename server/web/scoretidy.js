@@ -55,3 +55,26 @@ export function staffBefore(parts, pianoParts) {
   }
   return 0;
 }
+
+/** The score without clefs, key signatures and time signatures that only say again what is already
+ *  so. A page read one system at a time can restate them at the start of each system; the engraver
+ *  takes each for a change and announces it at the end of the line before (a clef before the bar
+ *  line, a key signature after it). A real change differs from what was in force and is kept.
+ *  Only what is drawn is decided here; `dropped` says how many marks went. */
+export function tidyRestated(xml) {
+  let dropped = 0;
+  const out = xml.replace(/<part\b[^>]*>[\s\S]*?<\/part>/g, part => {
+    const now = new Map();                   // "clef/1", "key/", "time/" -> what is in force, spaces removed
+    return part.replace(/<attributes\b[^>]*>[\s\S]*?<\/attributes>/g, attrs => {
+      const made = attrs.replace(/\s*<(clef|key|time)\b([^>]*)>[\s\S]*?<\/\1>/g, (el, kind, tag) => {
+        const which = kind + "/" + ((/number="(\d+)"/.exec(tag) || [])[1] || (kind === "clef" ? "1" : ""));
+        const says = el.replace(/\s+/g, "");
+        if (now.get(which) === says) { dropped++; return ""; }
+        now.set(which, says);
+        return el;
+      });
+      return /<attributes\b[^>]*>\s*<\/attributes>/.test(made) ? "" : made;
+    });
+  });
+  return { xml: out, dropped };
+}

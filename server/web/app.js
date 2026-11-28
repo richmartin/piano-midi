@@ -4,7 +4,7 @@
 // sound in the browser: the piano is the only output.
 
 import { beatsLine, beatsGlyph } from "./bargrammar.js";
-import { tidyHairpins, staffBefore } from "./scoretidy.js";
+import { tidyHairpins, staffBefore, tidyRestated } from "./scoretidy.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $("#view");
@@ -980,7 +980,7 @@ const sheet = (() => {
                    breaks: "auto", header: "none", footer: "none", transpose: key ? String(key) : "",
                    svgViewBox: true, svgAdditionalAttribute: ["measure@n", "staff@n"] });
     // (a hairpin with no end is not drawn: scoretidy.js)
-    if (!v.loadData(tidyHairpins(cur.data.musicxml).xml)) { paper.innerHTML = `<p class="sheet-wait">This score can't be drawn.</p>`; return; }
+    if (!v.loadData(tidyRestated(tidyHairpins(cur.data.musicxml).xml).xml)) { paper.innerHTML = `<p class="sheet-wait">This score can't be drawn.</p>`; return; }
     const pages = v.getPageCount();
     let svg = "";
     for (let p = 1; p <= pages; p++) svg += `<div class="sheet-page">${v.renderToSVG(p)}</div>`;
