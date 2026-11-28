@@ -659,7 +659,7 @@ function itemRow(r, i) {
   const act = r.have && r.have_state === "ready" ? `<a class="btn" href="#/score/${esc(r.have)}">Open</a>`
     : r.have && r.have_state === "failed" ? `<a class="btn" href="#/scores">Didn't work</a>`
     : r.have ? `<span class="badge learning">Learning…</span>`
-    : r.auto ? `<button class="btn primary" data-add="${i}">Learn it</button>`
+    : r.auto ? `<button class="btn primary" data-add="${i}">Perform</button>`
     : `<a class="btn" href="${esc(r.page)}" target="_blank" rel="noopener">On ${esc(SOURCE_NAMES[r.source] || "its page")} ↗</a>`;
   return `<li class="work score" data-i="${i}">
     <span class="num"><span class="n-text">${esc(SOURCE_NAMES[r.source] || r.source)}</span></span>
