@@ -321,3 +321,34 @@ func TestOnStateIsToldEveryChangeOfEveryTargetAndWhoseItIs(t *testing.T) {
 		t.Fatalf("on leaving: %+v", last)
 	}
 }
+
+func TestADeviceHoldingAPieceThatChangedIsSentItAgainWhereItWas(t *testing.T) {
+	// The piano had a song loaded and paused when the song was performed again with its ornaments;
+	// "carry on" then played the notes it already held, without them.
+	f := newHub(t)
+	f.connect(Grand, "grand", "")
+	two := 2
+	_ = f.Play(Grand, "anna", []string{"score-elise", "file-id-000001"}, PlayOptions{Transpose: &two, Hands: []int{2}})
+	n := f.next()["n"].(float64)
+	f.report(Grand, "", State{Piece: sp("score-elise"), Playing: true, Pos: 12, Duration: 100, Speed: 1, Transpose: 2, N: int(n)})
+	_ = f.Pause(Grand, "anna")
+	f.next()
+	f.Refresh() // nothing changed: nothing sent
+	f.none()
+	was := pieces["score-elise"]
+	defer func() { pieces["score-elise"] = was }()
+	changed := was
+	changed.Stamp, changed.Duration = "performed-again", 104
+	pieces["score-elise"] = changed
+	f.Refresh()
+	c := f.next()
+	if c["cmd"] != "load" || c["piece"] != "score-elise" || c["at"] != 12.0 || c["play"] != false || c["transpose"] != 2.0 ||
+		len(c["hands"].([]any)) != 1 || c["duration"] != 104.0 {
+		t.Fatalf("the piece again, where it was, paused, in its key with its hand: %v", c)
+	}
+	if st, _ := f.StateOf(Grand, "anna"); st.ID != "score-elise" || st.Index != 0 || st.Count != 2 {
+		t.Fatalf("the queue is as it was: %+v", st)
+	}
+	f.Refresh() // and only once
+	f.none()
+}

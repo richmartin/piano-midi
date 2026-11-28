@@ -90,6 +90,7 @@ func newServer(ctx context.Context, dataDir, libraryDir string, z *zeus.Client) 
 	ps := &pieces{lib: s.lib, scores: s.scores}
 	s.pieces = ps
 	s.hub = hub.New(ps.Piece, time.Now)
+	s.scores.OnChange = s.hub.Refresh // a score performed again: whoever has it loaded gets the new notes
 	s.commands = s.transport()
 	for name, c := range s.content() {
 		s.commands[name] = c

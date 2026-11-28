@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"piano/internal/hub"
@@ -31,6 +32,9 @@ func (p *pieces) Piece(id string) (hub.Piece, error) {
 		out := hub.Piece{ID: id, Title: rec.Title, Composer: rec.Composer, Hands: rec.Hands, Sheet: rec.Sheet}
 		if rec.Duration != nil {
 			out.Duration = *rec.Duration
+		}
+		if rec.Done != nil { // when it was last performed: its notes are those of that performance
+			out.Stamp = strconv.FormatFloat(*rec.Done, 'f', 3, 64)
 		}
 		return out, nil
 	}

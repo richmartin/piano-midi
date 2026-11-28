@@ -31,6 +31,9 @@ type Piece struct {
 	Duration  float64
 	Hands     []int // the staves that can be played or left out; nil for a recording
 	Sheet     bool  // there is a printed score to follow
+	// Stamp changes when the piece's notes do (a score performed again, a bar corrected): a
+	// device that has the piece loaded is then holding the old notes.
+	Stamp string
 }
 
 // Resolver finds a piece by id (a recording in the library, or a score).
@@ -305,6 +308,36 @@ func (h *Hub) step(d *device, by int, play bool) {
 		return
 	}
 	h.load(d, play)
+}
+
+// Refresh is called when pieces may have changed (a score was performed again, a bar corrected).
+// A device holds the notes of the piece it has loaded, so one that has such a piece on is sent it
+// again, where it was and playing or not as it was, in the key and at the speed chosen: otherwise
+// "carry on" would go on playing what the score used to be.
+func (h *Hub) Refresh() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, d := range h.devs {
+		cur := d.current()
+		if cur == nil || d.out == nil {
+			continue
+		}
+		now, err := h.resolve(cur.ID)
+		if err != nil || now.Stamp == cur.Stamp {
+			continue
+		}
+		at, playing := d.pos(h.now()), d.state.Playing
+		*cur = now
+		var hands any
+		if d.hands != nil {
+			hands = d.hands
+		}
+		h.send(d, map[string]any{"cmd": "load", "piece": now.ID, "events": "/api/pieces/" + now.ID + "/events",
+			"title": now.Title, "composer": now.Composer, "duration": now.Duration, "at": at,
+			"transpose": d.transpose, "speed": d.speed, "hands": hands, "play": playing})
+		d.state.Duration, d.seen = now.Duration, h.now()
+		h.push(d)
+	}
 }
 
 // Play starts a queue on a target.
