@@ -428,3 +428,16 @@ body.chatting .ask-fab { opacity: 0; pointer-events: none; }
 }
 .sheet-bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--at, 0%); width: 2px; background: #b3261a99; }
 @media (max-width: 640px) { .sheet-value { min-width: 7ch; } .sheet-controls { gap: 8px 14px; } }
+
+/* --- the bookshelf: periods, then composers, then shelves --- */
+.eras { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.era { display: grid; gap: 2px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 6px;
+       background: var(--ebony-2); color: var(--ivory); text-decoration: none; }
+.era:hover { border-color: var(--brass); }
+.era-name { font: 500 26px/1.1 var(--serif); }
+.era-span { color: var(--brass); font-size: 14px; letter-spacing: .08em; }
+.era-count { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.hero .eyebrow a + a::before { content: ""; }
+.works.score-results .work { grid-template-columns: 78px 1fr auto auto; }
+.works.score-results .work .num { text-align: left; }
+.works .score .badge.learning { color: var(--brass-hi); font-size: 15px; }

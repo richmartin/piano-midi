@@ -440,3 +440,22 @@ def test_a_score_can_start_in_its_key_at_its_speed_with_one_hand(d, score):
     assert not d.handle({"cmd": "play", "ids": ["file-id-000001"], "hands": [1]})["ok"]     # a recording has none
     ok(d, "play", ids=[score])                           # chosen again plainly: as written
     assert d.state()["transpose"] == 0 and d.state()["playing_hands"] == [1, 2]
+
+
+def test_the_bookshelf_is_browsed_and_a_work_taken_from_it(d, monkeypatch):
+    from pianod import shelf
+    item = {"source": "openscore", "ref": "lc9", "title": "Ständchen", "composer": "Franz Schubert",
+            "detail": "Schwanengesang", "group": "Lieder and songs", "formats": {"mxl": "https://x/lc9.mxl"},
+            "auto": True, "page": "https://x"}
+    d.shelf.items = [shelf.place(item)]
+    top = ok(d, "shelf")
+    assert [n["slug"] for n in top["nodes"]] == ["romantic"] and top["sources"]["sources"]
+    works = ok(d, "shelf", path=["romantic", "schubert"])["items"]
+    assert works[0]["title"] == "Ständchen" and works[0]["have"] is None and works[0]["exact"]
+    r = d.handle({"cmd": "shelf", "path": ["rococo"]})
+    assert not r["ok"] and "no such period" in r["error"]
+    assert not d.handle({"cmd": "shelf", "paht": []})["ok"]                 # a misspelt field is refused
+    d.scores.fetch = lambda url: b"PK\x03\x04 a compressed score"
+    sid = ok(d, "score_import", item=works[0])["score"]["id"]
+    now = ok(d, "shelf", path=["romantic", "schubert"])["items"][0]
+    assert now["have"] == sid and now["have_state"] == "queued"            # on its way: not yet to be opened

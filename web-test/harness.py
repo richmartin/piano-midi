@@ -70,6 +70,33 @@ d.scores.convert = convert
 if not d.scores.list():
     d.scores.add_upload("four-bars.musicxml", xml.encode(), {"title": "Four Bars", "composer": "Bach, J.S."})
     d.scores.step()
+# The bookshelf as the sources would fill it (no network in a test), and a fetch that hands back the
+# fixture score whatever is asked for.
+from pianod import shelf  # noqa: E402
+
+d.shelf.plugins = {}
+d.shelf.items = [shelf.place(i) for i in (
+    {"source": "openscore", "ref": "lc1", "title": "Ständchen", "composer": "Franz Schubert", "detail": "Schwanengesang, D.957",
+     "group": "Lieder and songs", "formats": {"musicxml": "https://example.invalid/lc1.musicxml"}, "auto": True, "page": "https://example.invalid/lc1"},
+    {"source": "openscore", "ref": "lc2", "title": "Der Lindenbaum", "composer": "Franz Schubert", "detail": "Winterreise, D.911",
+     "group": "Lieder and songs", "formats": {"musicxml": "https://example.invalid/lc2.musicxml"}, "auto": True, "page": "https://example.invalid/lc2"},
+    {"source": "asap", "ref": "Schubert/Impromptu/3", "title": "Impromptu Op. 90 No. 3", "composer": "Schubert",
+     "formats": {"musicxml": "https://example.invalid/i3.musicxml"}, "auto": True, "page": "https://example.invalid/i3"},
+    {"source": "asap", "ref": "Bach/Fugue/bwv_846", "title": "Fugue, BWV 846", "composer": "Bach", "group": "Fugue",
+     "formats": {"musicxml": "https://example.invalid/f.musicxml"}, "auto": True, "page": "https://example.invalid/f"},
+)]
+d.scores.fetch = lambda url: xml.encode()
+d.scores.accepts = ("musicxml", "mxl", "xml", "pdf")
+
+
+def learn():
+    while True:
+        d.scores.step()
+        time.sleep(0.2)
+
+
+threading.Thread(target=learn, daemon=True).start()
+
 if web.serve(d, data, port) is None:
     sys.exit("port in use")
 

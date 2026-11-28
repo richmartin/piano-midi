@@ -372,3 +372,22 @@ Two shelves, kept apart on purpose: **recordings** (MIDI of someone's playing, t
   the player in blue and drawn lighter), turns the page, and a click in a bar goes there.
 - **Tests**: pianod/tests (pipeline against a scripted Zeus, the store, the player, the daemon) and
   web-test/ (a real browser against a real pianod with a captured MIDI out: `cd web-test && npm test`).
+
+## The bookshelf: a browsable catalogue over pluggable sources (shelf.py, sources.py, 2026-11-28)
+
+- **A source is a plugin** (`sources.Source`): a name and a few words, `search(query)`, and, when it
+  can list everything it has, `catalogue()`. `register()` adds one. Today: OpenScore Lieder (about
+  1,460 songs, MusicXML, CC0), ASAP (235 solo piano works, MusicXML), Mutopia (about 460 piano pieces
+  and songs, read from its PDFs) and IMSLP (search only: it lets people download, not programs).
+  `exact` marks a source whose scores come as MusicXML, played as engraved rather than read from a page.
+- **The shelves** (`shelf.Shelf`): every listing plugin's catalogue, gathered in the background about
+  once a week into `scores/shelf.json`, so browsing never waits on the network and a source that is
+  down keeps the list it gave last time. Each item is filed (`place`): the composer as the library
+  spells them (Mutopia's "F. F. Chopin" is Chopin), a period (what the library knows, else the birth
+  year, else the source's word), and a shelf within the composer (the source's set, else the kind of
+  piece its title names).
+- **Browsing** (`shelf` {path}): period > composer > shelf > works, e.g. Romantic > Franz Schubert >
+  Lieder and songs. A composer with one shelf goes straight to the works. Each work says whether it is
+  already on the piano (`have`, `have_state`). `score_import` takes one; `shelf_refresh` gathers again.
+- **In the web player**: "Bookshelf" (`#/scores`): the periods, search across the sources, what is on
+  the piano, and importing a file; `#/shelf/<period>/<composer>/<shelf>` are the shelves.

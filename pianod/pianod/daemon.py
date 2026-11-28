@@ -24,7 +24,7 @@ import socket
 import threading
 import time
 
-from . import (calibrate, calibration, companion, history, library, pipeline, scores, sources, live, looper, midiio, network, observe, player,
+from . import (calibrate, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
                smf, store, web)
 
 LOG = logging.getLogger("pianod")
@@ -123,6 +123,7 @@ class Pianod:
         self.scores = scores.Scores(DATA, pipeline.convert, on_ready=self._scores_changed,
                                     accepts=pipeline.ACCEPTS)
         self.lib = library.Library(DATA, scores=self.scores.ready)
+        self.shelf = shelf.Shelf(DATA)           # the bookshelf: what the sources hold, browsable
         if out is None:
             out, midi_in = midiio.open_ports(MIDI_OUT, MIDI_IN)
         self.out = out
@@ -291,7 +292,7 @@ class Pianod:
             return {"ok": False, "error": f"{cmd}: {type(e).__name__}: {e}"}
         if cmd not in ("status", "composers", "works", "queue", "recordings", "calibrate_summary",
                        "net", "wifi_scan", "wifi_log", "companion", "pianists", "pianist_works", "collection",
-                       "favourites", "shelves", "observe", "history", "score_search", "scores", "score_sheet"):
+                       "favourites", "shelves", "observe", "history", "score_search", "scores", "score_sheet", "shelf", "shelf_refresh"):
             self._push()
         return {"ok": True, **(reply or {})}
 
@@ -335,6 +336,20 @@ class Pianod:
         """The Scores browser: search the sources, import, and the list of what's been imported."""
         if cmd == "score_search":
             return {"results": sources.search(str(req.get("q") or ""))}
+        if cmd == "shelf":                          # the bookshelf: period > composer > shelf > works
+            _only(req, "path")
+            found = self.shelf.browse(req.get("path") or [])
+            have = {(r.get("source"), r.get("ref")): r for r in reversed(self.scores.list()) if r.get("ref")}
+            found["items"] = [{**i, "have": (have.get((i["source"], i["ref"])) or {}).get("id"),
+                               "have_state": (have.get((i["source"], i["ref"])) or {}).get("state")}
+                              for i in found["items"]]
+            return {**found, "sources": self.shelf.sources()}
+        if cmd == "shelf_refresh":                  # gather the sources' lists again, in the background
+            _only(req, "source")
+            if req.get("source") is not None and req["source"] not in self.shelf.plugins:
+                raise ValueError(f"no such source {req['source']!r} (there are {', '.join(self.shelf.plugins)})")
+            threading.Thread(target=self.shelf.refresh, args=(req.get("source"),), daemon=True, name="shelf").start()
+            return {"sources": self.shelf.sources()}
         if cmd == "scores":
             return {"scores": self.scores.list(), "pipeline": pipeline.ready()}
         if cmd == "score_import":                   # a search result pianod can fetch itself
@@ -591,7 +606,7 @@ class Pianod:
 
         if cmd == "companion":
             return self._companion(req)
-        if cmd.startswith("score"):
+        if cmd.startswith(("score", "shelf")):
             return self._score(cmd, req)        # network and files: outside the lock
         if cmd == "sync":
             # The downloads run outside the lock; the mirror swap inside library.sync is atomic
@@ -751,6 +766,7 @@ class Pianod:
         threading.Thread(target=self.lib.measure, daemon=True, name="durations").start()
         threading.Thread(target=self._auto_sync, daemon=True, name="library-sync").start()
         threading.Thread(target=self.scores.run, daemon=True, name="scores").start()
+        threading.Thread(target=self.shelf.run, daemon=True, name="shelf").start()
         web.serve(self, DATA)
         notify("READY=1")
         LOG.info("pianod up: %d works, MIDI out %s", len(self.lib.all_works()),

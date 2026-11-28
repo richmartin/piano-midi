@@ -1,9 +1,12 @@
-"""Online sheet-music sources the Scores browser searches: public domain and open licences only.
+"""Online sheet-music sources the bookshelf browses and searches: public domain and open licences
+only. Each is a plugin (class Source, at the foot of this file); shelf.py makes one browsable
+catalogue of whatever the plugins can list.
+
+  asap      ASAP: some 230 solo piano works (Bach to Prokofiev) as MusicXML, on GitHub.
 
   openscore OpenScore Lieder: ~1,300 songs for voice and piano as MusicXML (.mxl), CC0, on GitHub.
-            MusicXML needs no reading from a page, and Saxy confirms the piano part itself (the
-            voice shows on Saxy's stand): the best source there is. Searched in a list of its files,
-            fetched from GitHub once a day.
+            MusicXML needs no reading from a page: the piano plays the accompaniment as engraved.
+            Searched in a list of its files, fetched from GitHub once a day.
   mutopia   The Mutopia Project: engraved public-domain and CC scores, each with its LilyPond source,
             a PDF and a plain (mechanical) MIDI, all downloadable directly. Fully automatic.
   imslp     IMSLP: most of the classical piano repertoire as PDF scans. Searched here, but its file
@@ -84,6 +87,27 @@ def openscore_songs(tree: dict) -> list[dict]:
     return out
 
 
+OPENSCORE_COMPOSERS = "https://raw.githubusercontent.com/OpenScore/Lieder/main/data/composers.yaml"
+
+
+def openscore_dates(yaml: str) -> dict[str, str]:
+    """data/composers.yaml (flat blocks of "  key: value") -> folded composer name -> "1797–1828"."""
+    out, cur = {}, {}
+
+    def keep():
+        if cur.get("name") and cur.get("born"):
+            out[_fold(cur["name"])] = f"{cur['born']}–{cur.get('died', '')}".rstrip("–") if cur.get("died") else f"b. {cur['born']}"
+    for line in yaml.splitlines():
+        if line and not line[0].isspace() and line.rstrip().endswith(":"):
+            keep()
+            cur = {}
+        m = re.match(r"\s+(name|born|died):\s*(.+?)\s*$", line)
+        if m:
+            cur[m[1]] = m[2].strip("'\"")
+    keep()
+    return out
+
+
 def openscore(query: str, get=_get, now=time.time) -> list[dict]:
     if not _tree["songs"] or now() - _tree["at"] > TREE_TTL:
         _tree["songs"] = openscore_songs(json.loads(get(OPENSCORE_TREE)))
@@ -120,6 +144,7 @@ def parse_mutopia(page: str) -> list[dict]:
             "composer_dates": dates.group(1) if dates else None,
             "detail": " · ".join(t for t in (text[5], text[8]) if t and t != "\xa0"),
             "instrument": re.sub(r"^for\s+", "", text[4]),
+            "style": text[6] if text[6] != "\xa0" else "",          # Mutopia's own period: "Romantic"
             "licence": text[9] if len(text) > 9 else "",
             "formats": {k: v for k, v in links.items() if k in ("mid", "pdf", "ly")},
             "page": f"https://www.mutopiaproject.org/cgibin/piece-info.cgi?id={info.group(1)}" if info else MUTOPIA,
@@ -161,7 +186,7 @@ def imslp(query: str, get=_get) -> list[dict]:
     return parse_imslp(json.loads(get(url)))
 
 
-SOURCES = {"openscore": openscore, "mutopia": mutopia, "imslp": imslp}
+SOURCES: dict = {}                     # name -> search(query, get=); filled by register() below
 
 
 def search(query: str, sources=None, get=_get) -> list[dict]:
@@ -176,3 +201,168 @@ def search(query: str, sources=None, get=_get) -> list[dict]:
         except Exception as e:                  # one source down mustn't empty the page
             LOG.warning("score search: %s: %s", name, e)
     return sorted(out, key=lambda i: not i["auto"])
+
+
+# --- ASAP ---------------------------------------------------------------------------------
+ASAP_TREE = "https://api.github.com/repos/fosfrancesco/asap-dataset/git/trees/master?recursive=1"
+ASAP_RAW = "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/"
+ASAP_PAGE = "https://github.com/fosfrancesco/asap-dataset/tree/master/"
+_ROMAN = ("", "I", "II", "III", "IV", "V", "VI", "VII", "VIII")
+
+
+def _words(s: str) -> str:
+    s = re.sub(r"(?i)\bop[._ ]*(\d)", r"Op. \1", s.replace("_", " "))
+    s = re.sub(r"(?i)\bbwv\b", "BWV", s)
+    s = re.sub(r"(?i)\bno (repeat|first repeat)\b", r"(no \1)", s)
+    return " ".join(s.split())
+
+
+def _singular(group: str) -> str:
+    return re.sub(r"s\b", "", group, count=1) if re.search(r"(?i)(sonatas|ballades|etudes|polonaises|scherzos|preludes|"
+                                                           r"rhapsodies|impromptus)\b", group) else group
+
+
+def asap_title(group: str, leaf: str) -> str:
+    """ASAP's folders ("Piano_Sonatas/28-2", "Fugue/bwv_846", "Etudes_op_10/12") as titles."""
+    g, l = _words(group), _words(leaf)
+    one = _singular(g).replace("Rhapsodie", "Rhapsody")
+    m = re.fullmatch(r"(\d+)-(\d+)(.*)", l)
+    if m:
+        mv = _ROMAN[int(m[2])] if int(m[2]) < len(_ROMAN) else m[2]
+        return f"{one} No. {m[1]}: {mv}{m[3]}"
+    if re.match(r"BWV \d+", l):
+        return f"{g}, {l}"
+    m = re.fullmatch(r"(\d+)(.*)", l)
+    if m:
+        return f"{one} No. {m[1]}{m[2]}" if not m[2].strip() or m[2].startswith(" (") else f"{g}: {l}"
+    return f"{g}: {l}"
+
+
+def asap_scores(tree: dict) -> list[dict]:
+    """<Composer>/[<Set>/]<Piece>/xml_score.musicxml -> one score each (solo piano, MusicXML)."""
+    out = []
+    for t in tree.get("tree", []):
+        parts = t.get("path", "").split("/")
+        if parts[-1] != "xml_score.musicxml" or len(parts) not in (3, 4):
+            continue
+        comp, leaf = parts[0], parts[-2]
+        group = parts[1] if len(parts) == 4 else ""
+        folder = t["path"].rsplit("/", 1)[0]
+        out.append({"source": "asap", "ref": folder, "composer": comp.replace("_", " "), "composer_dates": None,
+                    "title": asap_title(group, leaf) if group else _words(leaf),
+                    # its set heads the works on the shelf; the shelf itself is the kind of piece
+                    "detail": _words(group) if group else "", "group": "", "instrument": "Piano",
+                    "licence": "CC BY-NC-SA 4.0 (ASAP dataset)", "formats": {"musicxml": ASAP_RAW + t["path"]},
+                    "page": ASAP_PAGE + folder, "auto": True})
+    return out
+
+
+# --- the plugins ----------------------------------------------------------------------------
+class Source:
+    """A place sheet music comes from. To add one: subclass, fill in the words, implement search
+    and (if the source can list everything it has) catalogue, and register() it. Items are the
+    shape described at the top of this file, plus, from catalogue():
+      "group"  a shelf within the composer when the source has one (a set, a genre), else ""
+      "era"    baroque|classical|romantic|modern when the source says (else pianod works it out)
+    Every item needs "source" (this plugin's name) and a "ref" unique within it."""
+
+    name = ""              # the id items carry
+    title = ""             # as people know it
+    about = ""             # one line: what it holds
+    home = ""              # its web page
+    exact = False          # True: scores come as MusicXML (played as engraved, not read from a page)
+
+    def search(self, query: str, get=_get) -> list[dict]:
+        return []
+
+    def catalogue(self, get=_get) -> list[dict] | None:
+        """Everything this source has for the piano, or None if it can't be listed (search only).
+        May take minutes and many requests: it runs in the background, about once a week."""
+        return None
+
+
+class OpenScore(Source):
+    name, title, home, exact = "openscore", "OpenScore Lieder", "https://github.com/OpenScore/Lieder", True
+    about = "Some 1,300 songs for voice and piano, engraved by volunteers and given to the public domain"
+
+    def search(self, query, get=_get):
+        return openscore(query, get=get)
+
+    def catalogue(self, get=_get):
+        songs = openscore_songs(json.loads(get(OPENSCORE_TREE)))
+        try:                                     # the corpus's own list of its composers, for their dates
+            dates = openscore_dates(get(OPENSCORE_COMPOSERS).decode("utf-8", "replace"))
+        except Exception as e:
+            LOG.warning("openscore: no composer dates: %s", e)
+            dates = {}
+        return [{**{k: v for k, v in s.items() if k != "_text"}, "group": "Lieder and songs",
+                 "composer_dates": dates.get(_fold(s["composer"]))} for s in songs]
+
+
+class Asap(Source):
+    name, title, home, exact = "asap", "ASAP piano scores", "https://github.com/fosfrancesco/asap-dataset", True
+    about = "Some 230 solo piano works from Bach to Prokofiev, as engraved scores"
+
+    _kept = {"at": 0.0, "scores": []}
+
+    def _all(self, get, now=time.time):
+        if not self._kept["scores"] or now() - self._kept["at"] > TREE_TTL:
+            self._kept.update(scores=asap_scores(json.loads(get(ASAP_TREE))), at=now())
+        return self._kept["scores"]
+
+    def search(self, query, get=_get):
+        words = _fold(query).split()
+        return [s for s in self._all(get) if all(w in _fold(f"{s['composer']} {s['title']}") for w in words)][:40]
+
+    def catalogue(self, get=_get):
+        return self._all(get)
+
+
+class Mutopia(Source):
+    name, title, home = "mutopia", "The Mutopia Project", "https://www.mutopiaproject.org"
+    about = "Public-domain editions typeset by volunteers; the piano reads them from the printed page"
+    PAGE, MAX_PAGES, PAUSE = 10, 200, 1.0
+
+    def search(self, query, get=_get):
+        return mutopia(query, get=get)
+
+    def catalogue(self, get=_get, sleep=time.sleep):
+        out, seen = [], set()
+        for n in range(self.MAX_PAGES):
+            url = MUTOPIA + "?" + urllib.parse.urlencode({"Instrument": "Piano", "startat": n * self.PAGE})
+            found = parse_mutopia(get(url).decode("utf-8", "replace"))
+            if not found:
+                break
+            for it in found:
+                # what one piano can play: solo pieces and songs, not chamber music
+                who = {w.strip().lower() for w in (it.get("instrument") or "").split(",")}
+                if it["ref"] in seen or not who <= {"piano", "voice"} or "pdf" not in it["formats"]:
+                    continue
+                seen.add(it["ref"])
+                style = (it.get("style") or "").lower()
+                out.append({**it, "group": "Lieder and songs" if "voice" in who else "",
+                            "era": style if style in ("baroque", "classical", "romantic", "modern") else None})
+            sleep(self.PAUSE)                    # a volunteer project's server: one page a second
+        return out
+
+
+class Imslp(Source):
+    name, title, home = "imslp", "IMSLP", "https://imslp.org"
+    about = "Nearly everything, as scans; it lets people download, not programs, so it is searched and linked"
+
+    def search(self, query, get=_get):
+        return imslp(query, get=get)
+
+
+PLUGINS: dict[str, Source] = {}
+
+
+def register(source: Source) -> None:
+    if not source.name:
+        raise ValueError("a source needs a name")
+    PLUGINS[source.name] = source
+    SOURCES[source.name] = source.search
+
+
+for _s in (OpenScore(), Asap(), Mutopia(), Imslp()):
+    register(_s)

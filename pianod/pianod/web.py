@@ -34,7 +34,7 @@ WEB_ROOT = os.environ.get("PIANO_WEB", "")
 COMMANDS = {"status", "play", "toggle", "pause", "resume", "stop", "next", "prev", "seek", "volume",
             "panic", "fav", "favourites", "queue", "shelves", "collection", "sync", "history", "companion",
             "scores", "score_search", "score_import", "score_upload", "score_add", "score_retry", "score_refresh", "score_reimport", "score_sheet",
-            "transpose", "speed", "hands",
+            "transpose", "speed", "hands", "shelf", "shelf_refresh",
             "score_remove"}
 MAX_BODY = 60 * 1024 * 1024            # a 40 MB score, base64
 # POST paths that aren't a command's own name

@@ -102,7 +102,7 @@ function onState(st) {
     loadFavourites();
     if (location.hash.replace(/^#\/?/, "") === "") home();       // the collections come from the piano
     if (location.hash.startsWith("#/scores")) scores();          // so do the scores
-    if (location.hash.startsWith("#/score/")) route();
+    if (location.hash.startsWith("#/score/") || location.hash.startsWith("#/shelf")) route();
   }
 }
 
@@ -417,16 +417,17 @@ let scoresTimer;
 
 async function scores() {
   clearTimeout(scoresTimer);
-  view.innerHTML = `<div class="hero"><div><p class="eyebrow">Sheet music</p><h1>Scores</h1>
-    <p class="lede">Find a public-domain score and the piano learns to play it: the notes are read from the
-    page and performed, not just played back.</p></div></div>
+  view.innerHTML = `<div class="hero"><div><p class="eyebrow">Sheet music</p><h1>The bookshelf</h1>
+    <p class="lede">Printed music the piano can play: it reads the score and performs it, and the page follows
+    along. Browse the shelves, search, or bring a score of your own.</p></div></div>
     <section class="scores">
+      <div id="shelf-top" class="eras"></div>
       <form id="score-q" class="score-search" autocomplete="off">
         <input type="search" name="q" placeholder="A composer or a piece: “Satie Gymnopédie”, “Chopin nocturne”" aria-label="Search for a score">
         <button class="btn primary">Search</button>
       </form>
       <div id="score-results"></div>
-      <h2 class="score-h">Your scores</h2>
+      <h2 class="score-h">On the piano</h2>
       <div id="score-pipe"></div>
       <ol id="score-list" class="works"></ol>
       <details class="score-import"><summary>Import a score you already have</summary>
@@ -461,27 +462,88 @@ async function scores() {
     if (r) { toast(`“${r.score.title}” is in the queue`); e.target.reset(); refreshScores(); }
   };
   refreshScores();
+  shelfTop();
+}
+
+// --- the bookshelf: the sources' catalogues as one set of shelves (pianod's shelf.py) ---
+const SOURCE_NAMES = { openscore: "OpenScore", asap: "ASAP", mutopia: "Mutopia", imslp: "IMSLP", upload: "Yours" };
+
+async function shelfTop() {
+  const r = await api("shelf", { path: [] });
+  const box = $("#shelf-top");
+  if (!r || !box) return;
+  box.innerHTML = r.nodes.length
+    ? r.nodes.map(n => `<a class="era" href="#/shelf/${n.slug}"><span class="era-name">${esc(n.name)}</span>
+        <span class="era-span">${esc(n.sub)}</span><span class="era-count">${plural(n.composers, "composer")} · ${plural(n.count, "score")}</span></a>`).join("")
+    : `<p class="note">${r.sources.busy ? "Gathering the catalogues for the first time: a few minutes." : "The shelves are empty: the catalogues haven't been gathered yet."}</p>`;
+  if (r.sources.busy) setTimeout(() => $("#shelf-top") && shelfTop(), 8000);
+}
+
+// One work on a shelf or in a search: take it onto the piano, open it if it's there, or go to its page.
+function itemRow(r, i) {
+  const act = r.have && r.have_state === "ready" ? `<a class="btn" href="#/score/${esc(r.have)}">Open</a>`
+    : r.have && r.have_state === "failed" ? `<a class="btn" href="#/scores">Didn't work</a>`
+    : r.have ? `<span class="badge learning">Learning…</span>`
+    : r.auto ? `<button class="btn primary" data-add="${i}">Learn it</button>`
+    : `<a class="btn" href="${esc(r.page)}" target="_blank" rel="noopener">On ${esc(SOURCE_NAMES[r.source] || "its page")} ↗</a>`;
+  return `<li class="work score" data-i="${i}">
+    <span class="num"><span class="n-text">${esc(SOURCE_NAMES[r.source] || r.source)}</span></span>
+    <div><div class="title">${esc(r.title)}</div>
+      <div class="sub">${esc(r.composer)}${r.composer_dates ? ` (${esc(r.composer_dates)})` : ""}${r.detail ? ` · ${esc(r.detail)}` : ""}${
+        r.auto && r.exact === false ? ` · <span title="This source has it as a printed page, which the piano reads: a bar may be misread">read from the page</span>` : ""}</div></div>
+    <span class="dur">${act}</span></li>`;
+}
+
+function bindItems(box, rs, again) {
+  box.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const r = await api("score_import", { item: rs[+b.dataset.add] });
+    if (r) { toast(`“${r.score.title}” is being learnt`); again(); }
+    else b.disabled = false;
+  });
+}
+
+async function shelf(path) {
+  clearTimeout(scoresTimer);
+  view.innerHTML = `<div class="hero"><div><p class="eyebrow" id="shelf-crumbs"><a href="#/scores">The bookshelf</a></p>
+    <h1 id="shelf-title">…</h1><p class="lede" id="shelf-sub"></p></div></div><section id="shelf-body" class="scores"></section>`;
+  if (!piano.reachable) { $("#shelf-title").textContent = "The bookshelf"; $("#shelf-sub").textContent = "The shelves are kept by the piano, and it isn't connected just now."; return; }
+  const r = await api("shelf", { path });
+  const body = $("#shelf-body");
+  if (!body) return;
+  if (!r) { $("#shelf-title").textContent = "Not on the shelves"; $("#shelf-sub").innerHTML = `<a href="#/scores" style="color:var(--brass)">Back to the bookshelf</a>`; return; }
+  const here = r.path[r.path.length - 1];
+  $("#shelf-crumbs").innerHTML = [`<a href="#/scores">The bookshelf</a>`, ...r.path.slice(0, -1).map((c, i) =>
+    `<a href="#/shelf/${r.path.slice(0, i + 1).map(x => encodeURIComponent(x.slug)).join("/")}">${esc(c.name)}</a>`)].join(" › ");
+  $("#shelf-title").textContent = here.name;
+  $("#shelf-sub").textContent = [here.sub, r.nodes.length ? plural(r.nodes.length, r.path.length === 1 ? "composer" : "shelf", r.path.length === 1 ? "composers" : "shelves")
+    : plural(r.items.length, "score")].filter(Boolean).join(" · ");
+  const base = `#/shelf/${r.path.map(x => encodeURIComponent(x.slug)).join("/")}`;
+  if (r.nodes.length) {
+    body.innerHTML = `<div class="wall">${r.nodes.map(n => `<a class="chip" href="${base}/${encodeURIComponent(n.slug)}">${esc(n.name)}${
+      n.sub ? ` <span class="n">${esc(n.sub)}</span>` : ""}<span class="n">${n.count}</span></a>`).join("")}</div>`;
+    return;
+  }
+  // the works, under the set they belong to when the source says ("Schwanengesang", "Op. 10")
+  let html = "", set = null;
+  r.items.forEach((it, i) => {
+    if ((it.detail || "") !== set) { html += `${set === null ? "" : "</ol>"}${it.detail ? `<h2 class="score-h">${esc(it.detail)}</h2>` : ""}<ol class="works score-results">`; set = it.detail || ""; }
+    html += itemRow({ ...it, detail: "", composer_dates: "" }, i);
+  });
+  body.innerHTML = html + (r.items.length ? "</ol>" : `<p class="empty">Nothing on this shelf.</p>`);
+  bindItems(body, r.items, () => shelf(path));
+  if (r.items.some(i => i.have && i.have_state !== "ready" && i.have_state !== "failed"))   // one is being learnt: look again
+    scoresTimer = setTimeout(() => location.hash.startsWith("#/shelf") && shelf(path), 3000);
 }
 
 function showResults(rs) {
   const box = $("#score-results");
   if (!box) return;
   if (!rs.length) { box.innerHTML = `<p class="empty">Nothing found. Try a composer's surname, or fewer words.</p>`; return; }
-  box.innerHTML = `<ol class="works score-results">${rs.map((r, i) => `<li class="work score" data-i="${i}">
-    <span class="num"><span class="n-text">${r.source === "imslp" ? "IMSLP" : "Mutopia"}</span></span>
-    <div><div class="title">${esc(r.title)}</div>
-      <div class="sub">${esc(r.composer)}${r.composer_dates ? ` (${esc(r.composer_dates)})` : ""}${r.detail ? ` · ${esc(r.detail)}` : ""}</div></div>
-    <span class="dur">${r.auto ? `<button class="btn primary" data-add="${i}">Learn it</button>`
-      : `<a class="btn" href="${esc(r.page)}" target="_blank" rel="noopener">On IMSLP ↗</a>`}</span>
-  </li>`).join("")}</ol>
+  box.innerHTML = `<ol class="works score-results">${rs.map(itemRow).join("")}</ol>
   ${rs.some(r => !r.auto) ? `<p class="note">IMSLP doesn't let programs download its files: open the page, download a PDF
   of a public-domain edition, and import it below.</p>` : ""}`;
-  box.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    const r = await api("score_import", { item: rs[+b.dataset.add] });
-    if (r) { toast(`“${r.score.title}” is in the queue`); refreshScores(); }
-    b.disabled = false;
-  });
+  bindItems(box, rs, refreshScores);
 }
 
 async function refreshScores() {
@@ -779,10 +841,10 @@ function score(id) { sheet.open(id); }
 // --- routing ----------------------------------------------------------------------------------
 function route() {
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
-  const [page, arg] = path.split("/").map(decodeURIComponent);
-  document.querySelectorAll(".nav a").forEach(a => a.toggleAttribute("aria-current", a.getAttribute("href") === `#/${page}`));
+  const [page, arg, ...more] = path.split("/").map(decodeURIComponent);
+  document.querySelectorAll(".nav a").forEach(a => a.toggleAttribute("aria-current", a.getAttribute("href") === `#/${{ shelf: "scores", score: "scores" }[page] || page}`));
   if (page !== "search") $("#q").value = "";
-  const pages = { "": home, composers, composer, pianists, pianist, collection, favourites, scores, score,
+  const pages = { "": home, composers, composer, pianists, pianist, collection, favourites, scores, score, shelf: () => shelf([arg, ...more].filter(Boolean)),
                   search: () => search(new URLSearchParams(query).get("q") || "") };
   (pages[page] || notFound)(arg);
   if (page !== "search") window.scrollTo(0, 0);
