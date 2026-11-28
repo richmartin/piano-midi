@@ -77,6 +77,7 @@ class Calibration:
         self.l_cc_up = l_cc if l_cc_up is None else l_cc_up
         self.info = info or {}             # when, which mic: whatever the run recorded
         self.adapt = None                  # adapt.Adapt: what playing has taught since (the daemon sets it)
+        self.figures = "late"              # on trial (see _on_the_beat): "late" as it is, or "beat"
 
     def _p(self, key: int) -> dict:
         return self.keys.get(key, DEFAULTS)
@@ -176,6 +177,14 @@ class Calibration:
 
         out: list[Sent] = [Sent("cc", e.time - self.l_pedal(e.a, e.b), e.a, e.b, e.time)
                            for e in events if e.kind == "cc"]
+        if self.figures == "beat":
+            groups: dict[int, list] = {}
+            for n in notes:
+                if n[5] and n[3]:
+                    groups.setdefault(n[5], []).append(n)
+            for group in groups.values():
+                self._on_the_beat(group)
+
         by_key: dict[int, list] = {}
         sounding: list[float] = []                   # when each note still down is let go
         for key, t_on, t_off, ov, pedal, _ in sorted(notes, key=lambda n: n[1]):
@@ -219,6 +228,29 @@ class Calibration:
         # Send-time order; at the same instant, offs and pedals before ons.
         out.sort(key=lambda s: (s.time, s.kind == "on"))
         return out
+
+    def _on_the_beat(self, group: list[list]) -> None:
+        """A quick ornament whose first note this action has no time for (a mordent in 46 ms notes:
+        main, upper, main, the main note again after 92 ms where the key needs about 180).
+
+        The repeat rule drops the first note so the last is on time, and what is left (upper,
+        main) then begins a note late: nothing sounds on the beat. Here what is left is moved up to
+        begin where the figure was written to begin, so the ornament is on the beat as a short
+        note from above, and its last note is held to where the figure ended."""
+        group.sort(key=lambda n: n[1])
+        first = group[0]
+        again = next((n for n in group[1:] if n[0] == first[0]), None)
+        if again is None or len(group) < 3:
+            return
+        late = first[1] + self.mr(first[0]) - (again[1] - self.l_on(again[0], again[3], again[4]))
+        if late <= RESTRIKE_LATE:
+            return                                   # the key can manage it (a little late at most)
+        by = group[1][1] - first[1]
+        first[3] = 0                                 # not sent
+        for n in group[1:]:
+            n[1] -= by
+        for a, b in zip(group[1:], group[2:]):
+            a[2] = b[1]                              # each until the next; the last ends where it did
 
     # --- the file -------------------------------------------------------------------------
     def to_json(self) -> dict:

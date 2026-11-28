@@ -543,6 +543,14 @@ class Pianod:
                 raise ValueError("calibrating (cancel it first)")
             if cmd == "status":
                 return {"state": self.state()}
+            if cmd == "figures":                    # on trial: where a too-quick ornament begins (late | beat)
+                _only(req, "mode")
+                if req.get("mode") is not None:
+                    if req["mode"] not in ("late", "beat"):
+                        raise ValueError("mode is late or beat")
+                    self.cal.figures = req["mode"]
+                    self.player.refresh()
+                return {"figures": self.cal.figures}
             if cmd == "composers":
                 return page(req, "composers", compact(req, self.lib.composer_list(), COMPOSER_ROW))
             if cmd == "works":

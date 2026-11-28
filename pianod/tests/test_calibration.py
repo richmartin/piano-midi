@@ -335,3 +335,28 @@ class TestFigures:
         plain = [Event(e.kind, e.time, e.a, e.b) for e in marked]
         cal = Calibration()
         assert cal.render(marked, lambda v: 58.0) == cal.render(plain, lambda v: 58.0)
+
+    def quick(self):
+        """Zeus's inverted mordent in the Chopin nocturne, bar 6: F, G, F in 46 ms notes."""
+        return [Event("on", 22.280, 77, 43, 1), Event("off", 22.326, 77, 0, 1), Event("on", 22.326, 79, 43, 1),
+                Event("off", 22.372, 79, 0, 1), Event("on", 22.372, 77, 43, 1), Event("off", 22.465, 77, 0, 1)]
+
+    def lands(self, cal, r):
+        return [(s.a, round(s.time + cal.l_on(s.a, s.b), 3)) for s in r if s.kind == "on"]
+
+    def test_as_it_is_a_too_quick_ornament_loses_its_first_note_and_begins_late(self):
+        cal = Calibration()
+        assert self.lands(cal, cal.render(self.quick(), lambda v: 58.0)) == [(79, 22.326), (77, 22.372)]
+
+    def test_on_trial_what_is_left_of_it_begins_on_the_beat(self):
+        cal = Calibration()
+        cal.figures = "beat"
+        r = cal.render(self.quick(), lambda v: 58.0)
+        assert self.lands(cal, r) == [(79, 22.28), (77, 22.326)]             # the upper note where the figure began
+        offs = {s.a: s.sound for s in r if s.kind == "off"}
+        assert offs[77] == 22.465                                            # and it ends where it was written to
+        # one the key can manage is not touched (Gute Nacht's, in 70 ms notes)
+        slow = [Event("on", 11.809, 64, 45, 1), Event("off", 11.879, 64, 0, 1), Event("on", 11.879, 65, 45, 1),
+                Event("off", 11.949, 65, 0, 1), Event("on", 11.949, 64, 45, 1), Event("off", 12.093, 64, 0, 1)]
+        late = Calibration()
+        assert cal.render(slow, lambda v: 58.0) == late.render(slow, lambda v: 58.0)
