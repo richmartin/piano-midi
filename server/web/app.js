@@ -816,6 +816,8 @@ const sheet = (() => {
       : cur.want;
   };
 
+  const dialWord = v => (v === 0 ? "as written" : v === 1 ? "as suits the music" : v < 1 ? "a little" : v <= 2 ? "more" : "much more");
+
   function keyText(n) {
     return n === 0 ? "As written" : `${Math.abs(n)} half step${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "up" : "down"}`;
   }
@@ -832,7 +834,8 @@ const sheet = (() => {
     if (!data || !$("#sheet-paper")) { if ($("#sheet-paper")) { $("#sheet-sub").textContent = "This score can't be shown."; $("#sheet-paper").innerHTML = ""; } return; }
     const perf = data.performance;
     cur = { id, data, perf, want: { transpose: 0, speed: 1, hands: perf ? perf.hands.slice() : [] }, drawn: null,
-            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true, edit: false, marks: new Map() };
+            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true, edit: false, marks: new Map(),
+            dials: { timing: data.timing ?? 1, dynamics: data.dynamics ?? 1 }, expressOpen: false, performing: false };
     $("#sheet-title").textContent = data.title;
     $("#sheet-sub").textContent = [data.composer, perf && perf.style === "literal" ? "played exactly as written" : perf ? "played with expression" : null,
       perf && perf.tempo ? `${Math.round(perf.tempo)} beats a minute` : null].filter(Boolean).join(" · ");
@@ -867,7 +870,28 @@ const sheet = (() => {
       </div>
       <label class="sheet-group sheet-follow"><input type="checkbox" id="sheet-follow" ${cur.follow ? "checked" : ""}> Turn the pages</label>
       ${cur.data.correctable ? `<button class="chip edit" id="sheet-edit" aria-pressed="${cur.edit}">Correct a bar</button>` : ""}
-      ${cur.edit ? `<p class="sheet-edit-note" id="sheet-edit-note">${doubtLine()} Choose a bar on the page to retype it.</p>` : ""}`;
+      ${cur.edit ? `<p class="sheet-edit-note" id="sheet-edit-note">${doubtLine()} Choose a bar on the page to retype it.</p>` : ""}
+      ${cur.data.ours && cur.perf ? `<details class="sheet-express" id="sheet-express" ${cur.expressOpen ? "open" : ""}><summary>How it is played</summary>
+        <p class="sheet-express-note">How far the playing departs from the page. In the middle is what suits this music; at the left it is played as written.</p>
+        ${[["timing", "Timing", "tempo bending: rubato, breathing between phrases"], ["dynamics", "Dynamics", "loud and soft shaped along the phrase"]].map(([k, name, what]) =>
+          `<label class="sheet-dial"><span>${name}</span><input type="range" id="dial-${k}" min="0" max="3" step="0.25" value="${cur.dials[k]}" aria-label="${name}: ${what}">
+             <output id="dial-${k}-out">${dialWord(cur.dials[k])}</output></label>`).join("")}
+        <button class="btn" id="sheet-reperform" ${cur.performing ? "disabled" : ""}>${cur.performing ? "Interpreting…" : "Play it this way"}</button>
+        ${(cur.data.warnings || []).length ? `<ul class="sheet-said">${cur.data.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
+      </details>` : ""}`;
+    const ex = $("#sheet-express");
+    if (ex) {
+      ex.ontoggle = () => { cur.expressOpen = ex.open; };
+      for (const k of ["timing", "dynamics"]) $(`#dial-${k}`).oninput = e => { cur.dials[k] = +e.target.value; $(`#dial-${k}-out`).textContent = dialWord(cur.dials[k]); };
+      $("#sheet-reperform").onclick = async () => {
+        const mine = cur;
+        if (!(await api("score_refresh", { id: cur.id, timing: cur.dials.timing, dynamics: cur.dials.dynamics }))) return;
+        toast("Zeus is interpreting it again");
+        cur.performing = true; controls();
+        await relearn(mine);
+        if (cur === mine) { cur.performing = false; controls(); }
+      };
+    }
     if ($("#sheet-edit")) $("#sheet-edit").onclick = () => { cur.edit = !cur.edit; controls(); doubts(); };
     $("#sheet-play").onclick = () => {
       if (loaded()) return api("toggle");

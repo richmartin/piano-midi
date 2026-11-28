@@ -361,9 +361,9 @@ func TestAReperformedScoreIsFetchedAgainAndStaysPlayableMeanwhile(t *testing.T) 
 	if *only(t, s).Duration != 1.0 {
 		t.Fatal("the first performance isn't in")
 	}
-	_, err := s.Refresh("score-nothing", nil, nil, nil)
+	_, err := s.Refresh("score-nothing", Ask{Style: nil, TempoScale: nil, PianoParts: nil})
 	says(t, err, "only a score the piano performed itself can be performed again")
-	r, err := s.Refresh(sid, nil, nil, nil)
+	r, err := s.Refresh(sid, Ask{Style: nil, TempoScale: nil, PianoParts: nil})
 	ok(t, err)
 	if r.State != "ready" || !r.Refresh {
 		t.Fatalf("asked again as %+v", r)
@@ -394,7 +394,7 @@ func TestAFailedFetchAgainKeepsThePerformanceItHad(t *testing.T) {
 	sid := upload(t, s, "a.pdf", "%PDF", Item{}).ID
 	s.Step()
 	before := read(t, root, "scores", sid, "perform.json")
-	_, err := s.Refresh(sid, nil, nil, nil)
+	_, err := s.Refresh(sid, Ask{Style: nil, TempoScale: nil, PianoParts: nil})
 	ok(t, err)
 	s.Step()
 	r := only(t, s)
@@ -519,7 +519,7 @@ func TestAPerformedScoreKeepsItsPrintAndItsClock(t *testing.T) {
 	want := map[string]any{"id": sid, "title": "Ständchen", "composer": "Schubert", "musicxml": marked,
 		"parts":       []any{map[string]any{"id": "P1", "name": "Voice", "staves": 1.0}, map[string]any{"id": "P2", "name": "Piano", "staves": 2.0}},
 		"piano_parts": []any{"P2"}, "style": "musical", "tempo_scale": 1.0, "reading": nil, "edited": []any{},
-		"correctable": true, "performed": *r.Done,
+		"correctable": true, "performed": *r.Done, "timing": nil, "dynamics": nil, "ours": true, "warnings": []any{},
 		"performance": map[string]any{"barsMs": []any{0.0, 1000.0, 2000.0}, "measures": []any{1.0, 2.0}, "hands": []any{1.0, 2.0},
 			"notes": []any{[]any{0.0, 500.0, 72.0, 1.0, 0.0, "zn1"}, []any{1000.0, 1900.0, 48.0, 2.0, 1.0, "zn2", []any{"zn3"}}},
 			"tempo": 60.0, "writtenTempo": 80.0, "style": "musical", "durationMs": 2000.0}}
@@ -554,7 +554,7 @@ func TestAHandoffHasNoPrintToShow(t *testing.T) {
 	}
 	_, err = s.Sheet(rec.ID)
 	says(t, err, "there is no printed score for this one, only its performance")
-	_, err = s.Refresh(rec.ID, nil, nil, nil)
+	_, err = s.Refresh(rec.ID, Ask{Style: nil, TempoScale: nil, PianoParts: nil})
 	says(t, err, "performed itself")
 }
 
@@ -565,18 +565,18 @@ func TestPerformingAgainWithAStyleSpeedOrParts(t *testing.T) {
 	s, _ := store(t, zeusLike(&asked))
 	sid := upload(t, s, "lied.musicxml", "<score-partwise/>", Item{}).ID
 	s.Step()
-	_, err := s.Refresh(sid, str("jazzy"), nil, nil)
+	_, err := s.Refresh(sid, Ask{Style: str("jazzy"), TempoScale: nil, PianoParts: nil})
 	says(t, err, "style is musical or literal")
-	_, err = s.Refresh(sid, nil, f64(9), nil)
+	_, err = s.Refresh(sid, Ask{Style: nil, TempoScale: f64(9), PianoParts: nil})
 	says(t, err, "tempo_scale is from 0.25 to 4")
-	_, err = s.Refresh(sid, nil, nil, []string{"P9"})
+	_, err = s.Refresh(sid, Ask{Style: nil, TempoScale: nil, PianoParts: []string{"P9"}})
 	says(t, err, "piano_parts must be some of ['P1', 'P2']")
-	_, err = s.Refresh(sid, nil, nil, []string{})
+	_, err = s.Refresh(sid, Ask{Style: nil, TempoScale: nil, PianoParts: []string{}})
 	says(t, err, "piano_parts must be some of")
 	if r := only(t, s); r.Refresh || r.Style != "" { // a refused asking changes nothing
 		t.Fatalf("after refusals: %+v", r)
 	}
-	r, err := s.Refresh(sid, str("literal"), f64(0.7501), []string{"P1", "P2"})
+	r, err := s.Refresh(sid, Ask{Style: str("literal"), TempoScale: f64(0.7501), PianoParts: []string{"P1", "P2"}})
 	ok(t, err)
 	if r.State != "ready" || r.TempoScale != 0.75 { // still playable meanwhile
 		t.Fatalf("asked as %+v", r)
@@ -611,7 +611,7 @@ func TestAJobForOldSettingsIsNotTheOneWanted(t *testing.T) {
 		t.Fatalf("after the wait ran out: %+v", r)
 	}
 	fail = false
-	r, err := s.Refresh(sid, str("literal"), nil, nil)
+	r, err := s.Refresh(sid, Ask{Style: str("literal"), TempoScale: nil, PianoParts: nil})
 	ok(t, err)
 	if r.State != "queued" || r.PerformJob != "" || r.Error != nil {
 		t.Fatalf("asked again as %+v", r)
@@ -636,7 +636,7 @@ func TestAScoreWaitingForAChoiceOfPartKeepsThePartsFound(t *testing.T) {
 	if r.State != "failed" || len(r.Parts) != 2 || r.Parts[0].Name != "Violin" || r.Parts[1].Name != "Cello" {
 		t.Fatalf("waiting as %+v", r)
 	}
-	_, err := s.Refresh(sid, nil, nil, []string{"P2"})
+	_, err := s.Refresh(sid, Ask{Style: nil, TempoScale: nil, PianoParts: []string{"P2"}})
 	ok(t, err)
 	s.Step()
 	if only(t, s).State != "ready" {
@@ -666,7 +666,7 @@ func TestARecordIsWrittenWithTheKeysThePageReads(t *testing.T) {
 		t.Fatalf("a new record is %v", fresh)
 	}
 	s.Step()
-	_, err := s.Refresh(sid, str("literal"), f64(0.5), nil)
+	_, err := s.Refresh(sid, Ask{Style: str("literal"), TempoScale: f64(0.5), PianoParts: nil})
 	ok(t, err)
 	done := keys()
 	for k, want := range map[string]any{"state": "ready", "sheet": true, "hands": []any{1.0, 2.0}, "tempo": 60.0, "written_tempo": 80.0,
@@ -1005,5 +1005,39 @@ func TestAScoreNobodyNamedTakesItsNameFromItsOwnPage(t *testing.T) {
 	s.Step()
 	if got, _ := s.Get(silent.ID); got.Title != "mystery" || len(got.Unnamed) != 2 {
 		t.Fatalf("with nothing printed it keeps the file's name: %+v", got)
+	}
+}
+
+func TestHowFarAPerformanceBendsCanBeAsked(t *testing.T) {
+	var asked [][2]*float64
+	s := New(t.TempDir(), func(path, kind string, job *pipeline.Job, workdir string) (pipeline.Result, error) {
+		asked = append(asked, [2]*float64{job.Timing, job.Dynamics})
+		return pipeline.Result{MusicXML: "<score-partwise/>", Perform: lied()}, nil
+	})
+	rec, err := s.AddUpload("lied.musicxml", []byte("<score-partwise/>"), Item{Title: "Lied"})
+	ok(t, err)
+	s.Step()
+	if asked[0][0] != nil || asked[0][1] != nil {
+		t.Fatal("nothing asked, nothing sent: the norm for the music is Zeus's to choose")
+	}
+	got, err := s.Refresh(rec.ID, Ask{Timing: f64(0), Dynamics: f64(2.004)})
+	ok(t, err)
+	if got.Timing == nil || *got.Timing != 0 || *got.Dynamics != 2 {
+		t.Fatalf("kept on the record: %v %v", got.Timing, got.Dynamics)
+	}
+	s.Step()
+	if *asked[1][0] != 0 || *asked[1][1] != 2 {
+		t.Fatalf("sent to the pipeline: %v %v", *asked[1][0], *asked[1][1])
+	}
+	_, err = s.Refresh(rec.ID, Ask{Dynamics: f64(1.5)}) // one alone leaves the other as it was
+	ok(t, err)
+	s.Step()
+	if *asked[2][0] != 0 || *asked[2][1] != 1.5 {
+		t.Fatalf("the other dial was lost: %v %v", *asked[2][0], *asked[2][1])
+	}
+	for _, bad := range []Ask{{Timing: f64(3.5)}, {Dynamics: f64(-1)}} {
+		if _, err := s.Refresh(rec.ID, bad); err == nil || !strings.Contains(err.Error(), "from 0 to 3") {
+			t.Fatalf("out of range was accepted: %v", err)
+		}
 	}
 }

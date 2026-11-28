@@ -520,3 +520,14 @@ button.status:hover, button.status[aria-expanded="true"] { border-color: var(--l
 .read-notes ul { margin: 6px 0 0; padding-left: 18px; }
 .read-notes li { margin: 3px 0; }
 .read-head { margin: 8px 0 0; color: var(--brass); }
+
+/* how a score is played: the two dials and what Zeus said of its playing */
+.sheet-express { flex-basis: 100%; color: var(--ivory-2); font-size: 15px; }
+.sheet-express summary { cursor: pointer; color: var(--brass); }
+.sheet-express-note { margin: 8px 0; }
+.sheet-dial { display: grid; grid-template-columns: 90px minmax(120px, 320px) auto; gap: 12px; align-items: center; margin: 6px 0; }
+.sheet-dial span { font: 600 12px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.sheet-dial input { accent-color: var(--brass); width: 100%; }
+.sheet-express .btn { margin: 8px 0; }
+.sheet-said { margin: 8px 0 0; padding-left: 18px; font-size: 14px; }
+.sheet-said li { margin: 3px 0; }

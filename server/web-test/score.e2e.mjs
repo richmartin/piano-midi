@@ -118,6 +118,26 @@ test("a score that has been learnt is filed under its composer, beside the recor
   await page.waitForSelector("#sheet-paper svg g.measure");
 });
 
+test("how far the playing bends is set with two dials, and Zeus is asked to interpret it again", async () => {
+  await page.goto(`${h.base}/#/score/${h.score}`);
+  await page.waitForSelector("#sheet-paper svg g.measure");
+  await page.getByText("How it is played").click();
+  const timing = page.getByLabel(/^Timing/), dynamics = page.getByLabel(/^Dynamics/);
+  assert.equal(await timing.inputValue(), "1");                       // what suits the music, until someone says otherwise
+  assert.equal(await page.locator("#dial-timing-out").textContent(), "as suits the music");
+  await timing.fill("0");
+  await dynamics.fill("2");
+  assert.equal(await page.locator("#dial-timing-out").textContent(), "as written");
+  await page.getByRole("button", { name: "Play it this way" }).click();
+  const asked = await until("Zeus to be asked again", () => h.zeus.seen.filter(r => r.perform).find(r => r.perform.timing === 0 && r.perform.dynamics === 2));
+  assert.equal(asked.priority, "deferred");
+  await until("the page to have the new performance", async () => (await h.api("score_sheet", { id: h.score })).timing === 0);
+  await page.getByRole("button", { name: "Play it this way" }).waitFor({ timeout: 20000 });
+  assert.equal(await page.getByLabel(/^Timing/).inputValue(), "0");   // and the dials stay where they were put
+  const first = h.zeus.seen.find(r => r.perform);
+  assert.equal(first.perform.timing, undefined);                      // nothing is sent until asked: the norm is Zeus's
+});
+
 test("a picture of the page, for the eye", { skip: !process.env.SHOT }, async () => {
   await page.locator("#sheet-play").click();
   await until("bar 2", async () => (await page.locator("#sheet-paper").getAttribute("data-bar")) === "2");

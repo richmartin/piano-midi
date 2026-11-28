@@ -107,7 +107,9 @@ function standInZeus() {
         return json(202, { job });
       }
       if (req.method === "POST" && path === "/ai/v1/perform") {
-        const job = "perform" + (jobs.size + 1), made = perform(JSON.parse(body).musicxml);
+        const asked = JSON.parse(body);
+        seen[seen.length - 1].perform = { timing: asked.timing, dynamics: asked.dynamics, style: asked.style };
+        const job = "perform" + (jobs.size + 1), made = perform(asked.musicxml);
         jobs.set(job, made.result); jobs.set(job + "/score.musicxml", made.marked);
         return json(202, { job });
       }

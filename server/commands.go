@@ -273,6 +273,8 @@ func (s *Server) content() map[string]command {
 				Style      *string  `json:"style"`
 				TempoScale *float64 `json:"tempo_scale"`
 				PianoParts []string `json:"piano_parts"`
+				Timing     *float64 `json:"timing"`
+				Dynamics   *float64 `json:"dynamics"`
 			}](r, small)
 			if err != nil {
 				return nil, err
@@ -280,7 +282,8 @@ func (s *Server) content() map[string]command {
 			if req.ID == "" {
 				return nil, errors.New("id is required")
 			}
-			rec, err := s.scores.Refresh(req.ID, req.Style, req.TempoScale, req.PianoParts)
+			rec, err := s.scores.Refresh(req.ID, scores.Ask{Style: req.Style, TempoScale: req.TempoScale, PianoParts: req.PianoParts,
+				Timing: req.Timing, Dynamics: req.Dynamics})
 			return map[string]any{"score": rec}, err
 		},
 		"score_remove": func(r *http.Request) (any, error) {

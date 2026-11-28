@@ -331,6 +331,12 @@ type SheetReply struct {
 	Edited      [][2]string `json:"edited"`
 	Correctable bool        `json:"correctable"`
 	Performed   *float64    `json:"performed"`
+	// how far the performance was asked to bend (null: Zeus's norm for the music), whether it can
+	// be asked again, and what Zeus said of how it played it
+	Timing   *float64 `json:"timing"`
+	Dynamics *float64 `json:"dynamics"`
+	Ours     bool     `json:"ours"`
+	Warnings []string `json:"warnings"`
 }
 
 // Sheet is what the score page needs.
@@ -359,7 +365,8 @@ func (s *Store) Sheet(id string) (SheetReply, error) {
 	}
 	out := SheetReply{ID: id, Title: rec.Title, Composer: rec.Composer, MusicXML: string(xml), Parts: rec.Parts,
 		PianoParts: rec.PianoParts, Style: rec.Style, TempoScale: rec.TempoScale, Edited: rec.Edited,
-		Correctable: s.correctable(&rec), Performed: rec.Done}
+		Correctable: s.correctable(&rec), Performed: rec.Done,
+		Timing: rec.Timing, Dynamics: rec.Dynamics, Ours: ours(&rec, "performed again") == nil, Warnings: append([]string{}, rec.Warnings...)}
 	if perform != nil {
 		sheet := music.SheetOf(perform)
 		out.Performance = &sheet
@@ -698,7 +705,22 @@ func ours(r *Record, what string) error {
 // current way of playing it. Nil for style, tempoScale or pianoParts leaves that as it was (an
 // empty pianoParts is refused: something must play). The reading is kept (only the performance is
 // redone) and the score stays playable as it was until the new performance is in.
-func (s *Store) Refresh(id string, style *string, tempoScale *float64, pianoParts []string) (Record, error) {
+// Ask is what can be asked afresh of a score's performance; what is left nil stays as it was.
+type Ask struct {
+	Style      *string  // "musical" or "literal"
+	TempoScale *float64 // 0.25 to 4: the whole piece faster or slower than written
+	PianoParts []string // which parts the piano plays
+	Timing     *float64 // 0 to 3: how far the tempo bends (0 as written, 1 the norm for this music)
+	Dynamics   *float64 // 0 to 3: how far loudness is shaped
+}
+
+func (s *Store) Refresh(id string, ask Ask) (Record, error) {
+	style, tempoScale, pianoParts := ask.Style, ask.TempoScale, ask.PianoParts
+	for name, v := range map[string]*float64{"timing": ask.Timing, "dynamics": ask.Dynamics} {
+		if v != nil && !(*v >= 0 && *v <= 3) {
+			return Record{}, fmt.Errorf("%s is from 0 to 3 (0 as written, 1 the norm for this music)", name)
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.items[id]
@@ -734,6 +756,14 @@ func (s *Store) Refresh(id string, style *string, tempoScale *float64, pianoPart
 	}
 	if pianoParts != nil {
 		r.PianoParts = append([]string(nil), pianoParts...)
+	}
+	if ask.Timing != nil {
+		v := math.Round(*ask.Timing*100) / 100
+		r.Timing = &v
+	}
+	if ask.Dynamics != nil {
+		v := math.Round(*ask.Dynamics*100) / 100
+		r.Dynamics = &v
 	}
 	r.Refresh, r.Error = true, nil
 	r.PerformJob = "" // a job for the old settings isn't the one wanted
@@ -964,7 +994,7 @@ func (s *Store) BarWrite(id, part, n string, staves []string) (BarWritten, error
 	if err != nil {
 		return BarWritten{}, err
 	}
-	score, err := s.Refresh(id, nil, nil, nil)
+	score, err := s.Refresh(id, Ask{})
 	if err != nil {
 		return BarWritten{}, err
 	}

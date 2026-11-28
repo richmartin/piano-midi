@@ -106,8 +106,13 @@ var Layouts = map[string]string{"piano": "pianoform", "solo-with-piano": "solo-w
 // of jobs still running at Zeus (so a retry continues them rather than starting again), and what
 // Zeus noted. The store keeps these under the same names in its records.
 type Job struct {
-	Style       string   `json:"style,omitempty"`
-	TempoScale  float64  `json:"tempo_scale,omitempty"`
+	Style      string  `json:"style,omitempty"`
+	TempoScale float64 `json:"tempo_scale,omitempty"`
+	// Timing and Dynamics are how far a musical performance departs from the page: how far the
+	// tempo bends and how far loudness is shaped, 0 (as written) to 3, 1 being Zeus's norm for the
+	// music. Nil: not asked, and Zeus's norm.
+	Timing      *float64 `json:"timing,omitempty"`
+	Dynamics    *float64 `json:"dynamics,omitempty"`
 	PianoParts  []string `json:"piano_parts,omitempty"`
 	Parts       []Part   `json:"parts,omitempty"`
 	OmrJob      string   `json:"omr_job,omitempty"`
@@ -755,6 +760,12 @@ func (p *Pipeline) Convert(path, kind string, job *Job, workdir string) (Result,
 	ask := map[string]any{"musicxml": WithComposer(score, job.By), "parts": chosen, "style": style, "seed": seed}
 	if scale := job.TempoScale; scale != 0 && math.Abs(scale-1) > 1e-6 {
 		ask["tempoScale"] = scale
+	}
+	if job.Timing != nil {
+		ask["timing"] = *job.Timing
+	}
+	if job.Dynamics != nil {
+		ask["dynamics"] = *job.Dynamics
 	}
 	raw, id, err := p.job("perform", &job.PerformJob, func() ([]byte, string, error) {
 		body, err := json.Marshal(ask)
