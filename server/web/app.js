@@ -36,6 +36,30 @@ async function loadLibrary() {
   }
 }
 
+// Sheet music that has been learnt is a piece like any other: it is filed under its composer, beside
+// the recordings, and plays the same way. (The server keeps the scores; the recordings' catalogue is
+// library.json, so the two are put together here.)
+function mergeScores(scores) {
+  for (const c of lib.composers) c.works = c.works.filter(w => !w.score);
+  for (const [id, w] of lib.works) if (w.score) lib.works.delete(id);
+  for (const s of scores || []) {
+    if (s.state !== "ready") continue;
+    let c = lib.composers.find(c => fold(c.name) === fold(s.composer));
+    if (!c) {
+      const name = s.composer || "Unknown composer";
+      c = { name, slug: "sheet-" + fold(name).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), short: name.split(" ").pop(), first: "", sort: fold(name.split(" ").reverse().join(" ")),
+            born: null, died: null, era: null, works: [], onlyScores: true };
+      lib.composers.push(c);
+    }
+    const w = { id: s.id, title: s.title, movement: null, performer: null, roll: null, duration: s.duration, score: true, composer: c, pianist: null };
+    c.works.push(w);
+    lib.works.set(w.id, w);
+  }
+  lib.composers = lib.composers.filter(c => c.works.length);
+  lib.composers.sort((a, b) => (a.sort || "").localeCompare(b.sort || ""));
+  lib.bySlug = new Map(lib.composers.map(c => [c.slug, c]));
+}
+
 const fold = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mmss = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
@@ -129,6 +153,11 @@ function onState(st) {
   sheet.onState();
   if (first) {
     loadFavourites();
+    ask("scores").then(r => {                                     // what has been learnt joins its composers
+      if (!r.ok) return;
+      mergeScores(r.scores);
+      if (/^#\/?(composers?|$)/.test(location.hash || "#/")) route();
+    });
     if (location.hash.replace(/^#\/?/, "") === "") home();       // the collections come from the piano
     if (location.hash.startsWith("#/scores")) scores();          // so do the scores
     if (location.hash.startsWith("#/score/") || location.hash.startsWith("#/shelf")) route();
@@ -370,6 +399,7 @@ function workRow(w, i, { showComposer = false, hidePianist = false } = {}) {
   if (showComposer) sub.push(esc(w.composer.short || w.composer.name));
   if (w.pianist && !hidePianist) sub.push(`played by <a class="roll" href="#/pianist/${w.pianist.slug}">${esc(w.pianist.name)}</a>`);
   if (w.roll) sub.push(esc(w.roll) + " roll");
+  if (w.score) sub.push(`sheet music · <a href="#/score/${esc(w.id)}">open the score</a>`);
   return `<li class="work" data-id="${w.id}">
     <span class="num"><span class="n-text">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></span>
     <div><div class="title">${esc(w.title)}${w.movement ? ` <span class="sub">· ${esc(w.movement)}</span>` : ""}</div>
@@ -699,6 +729,7 @@ async function refreshScores() {
   $("#score-pipe").innerHTML = r.pipeline ? "" :
     `<p class="note">The piano can't reach the reading-and-performing service yet, so new scores wait in line.</p>`;
   const ss = r.scores;
+  mergeScores(ss);
   list.innerHTML = ss.length ? ss.map((s, i) => `<li class="work score state-${s.state}" data-id="${esc(s.id)}">
     <span class="num"><span class="n-text">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></span>
     <div><div class="title">${s.state === "ready" && s.sheet ? `<a href="#/score/${esc(s.id)}">${esc(s.title)}</a>` : esc(s.title)}</div>

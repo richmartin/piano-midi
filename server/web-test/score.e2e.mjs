@@ -95,6 +95,20 @@ test("when the piece ends the queue is over and the page says nothing is playing
   await until("the bar at the foot to say so", async () => (await page.locator(".np-title").textContent()) === "Nothing playing");
 });
 
+test("a score that has been learnt is filed under its composer, beside the recordings, and plays from there", async () => {
+  await page.goto(`${h.base}/#/composer/bach-js`);
+  const row = page.locator(".work").filter({ hasText: "Four Bars" });
+  await row.waitFor();
+  assert.match(await row.textContent(), /sheet music/);
+  assert.equal(await page.locator(".work").count(), 3);               // two recordings and the score
+  await row.locator(".title").click();                                // played like any piece, from the list
+  await until("it to be playing", async () => (await state()).title === "Four Bars");
+  await page.locator("#stop").click();
+  await until("it to stop", async () => !(await state()).id);
+  await row.getByRole("link", { name: "open the score" }).click();
+  await page.waitForSelector("#sheet-paper svg g.measure");
+});
+
 test("a picture of the page, for the eye", { skip: !process.env.SHOT }, async () => {
   await page.locator("#sheet-play").click();
   await until("bar 2", async () => (await page.locator("#sheet-paper").getAttribute("data-bar")) === "2");
