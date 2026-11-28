@@ -681,6 +681,8 @@ const DIALS = [["timing", "Timing", "tempo bending: rubato, breathing between ph
 const first = { timing: 1, dynamics: 1, open: false };
 const firstAsk = () => ({ ...(first.timing !== 1 ? { timing: first.timing } : {}), ...(first.dynamics !== 1 ? { dynamics: first.dynamics } : {}) });
 function firstDials() {
+  const shown = document.querySelector(".first-how");
+  if (shown) first.open = shown.open;                // as it is on the page now (a redraw must not shut it)
   return `<details class="sheet-express first-how" ${first.open ? "open" : ""}><summary>How Perform should play it</summary>
     <p class="sheet-express-note">How far the playing departs from the page. In the middle is what suits the music; at the left it is played as written. You can change it afterwards on the score's own page.</p>
     ${DIALS.map(([k, name, what]) => `<label class="sheet-dial"><span>${name}</span><input type="range" data-first="${k}" min="0" max="3" step="0.25" value="${first[k]}" aria-label="${name} of the first performance: ${what}">
@@ -876,6 +878,8 @@ const sheet = (() => {
   function controls() {
     const box = $("#sheet-controls");
     if (!box || !cur) return;
+    const shown = $("#sheet-express");
+    if (shown) cur.expressOpen = shown.open;         // as it is on the page now: a redraw (the piano's state changing) must not shut it
     const s = now(), st = piano.state || {}, playing = loaded() && st.playing;
     const hands = cur.perf ? cur.perf.hands : [];
     const pct = Math.round(s.speed * 100);
