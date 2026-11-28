@@ -43,8 +43,6 @@ DEFAULTS = {
 }
 L_CC = 0.048                   # pedals, unless measured: assumed to move like the dampers
 MIN_VELOCITY = 12              # every key sounded at 12 when held long enough
-FIGURES = os.environ.get("PIANO_FIGURES", "plain")
-FIGURE_TAIL = 0.060            # the last note of a figure keeps at least this long when the figure is opened out
 RESTRIKE_LATE = 0.060          # a key struck again sooner than it can manage may land this late, no later
 TOP_VELOCITY = 100             # sent harder than this, the piano plays no louder (measured, and
                                # again over 110,000 observed notes: the sensors stop at about 88)
@@ -79,7 +77,6 @@ class Calibration:
         self.l_cc_up = l_cc if l_cc_up is None else l_cc_up
         self.info = info or {}             # when, which mic: whatever the run recorded
         self.adapt = None                  # adapt.Adapt: what playing has taught since (the daemon sets it)
-        self.figures = FIGURES             # how an ornament's quick notes are fitted to this action: "plain" or "even"
 
     def _p(self, key: int) -> dict:
         return self.keys.get(key, DEFAULTS)
@@ -179,14 +176,6 @@ class Calibration:
 
         out: list[Sent] = [Sent("cc", e.time - self.l_pedal(e.a, e.b), e.a, e.b, e.time)
                            for e in events if e.kind == "cc"]
-        if self.figures == "even":
-            groups: dict[int, list] = {}
-            for n in notes:
-                if n[5] and n[3]:
-                    groups.setdefault(n[5], []).append(n)
-            for group in groups.values():
-                self._even(group)
-
         by_key: dict[int, list] = {}
         sounding: list[float] = []                   # when each note still down is let go
         for key, t_on, t_off, ov, pedal, _ in sorted(notes, key=lambda n: n[1]):
@@ -230,37 +219,6 @@ class Calibration:
         # Send-time order; at the same instant, offs and pedals before ons.
         out.sort(key=lambda s: (s.time, s.kind == "on"))
         return out
-
-    def _even(self, group: list[list]) -> None:
-        """An ornament played out (a mordent's three notes, a trill) as one figure on this action.
-
-        Its notes come evenly spaced, as a player means them, but this piano cannot repeat a key
-        faster than a strike and the key's return take (about 180 ms for a soft note). Left note by
-        note, the repeat simply lands late and the figure limps: short, long. Instead the whole
-        figure is opened out from its first note, by just enough for every repeated key to make
-        its strike on time, so its notes stay evenly spaced; the figure still begins where it was
-        written and ends where it was written, and its last note keeps at least FIGURE_TAIL. A
-        figure that would need more room than it has is left as it is (the repeat rule below does
-        what it can)."""
-        group.sort(key=lambda n: n[1])
-        start, end = group[0][1], max(n[2] for n in group)
-        span = group[-1][1] - start
-        if len(group) < 2 or span <= 0:
-            return
-        scale = 1.0
-        last: dict[int, list] = {}
-        for n in group:
-            a = last.get(n[0])
-            if a is not None and n[1] > a[1]:
-                need = self.l_on(n[0], n[3], n[4]) + self.mr(n[0]) + 0.005
-                scale = max(scale, need / (n[1] - a[1]))
-            last[n[0]] = n
-        if scale == 1.0 or start + span * scale > end - FIGURE_TAIL:
-            return
-        for n in group:
-            n[1] = start + (n[1] - start) * scale
-        for a, b in zip(group, group[1:]):
-            a[2] = b[1]                              # each note until the next; the last to where the figure ended
 
     # --- the file -------------------------------------------------------------------------
     def to_json(self) -> dict:

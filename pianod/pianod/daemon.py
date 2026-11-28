@@ -543,14 +543,6 @@ class Pianod:
                 raise ValueError("calibrating (cancel it first)")
             if cmd == "status":
                 return {"state": self.state()}
-            if cmd == "figures":                    # how an ornament's quick notes are fitted to this action
-                _only(req, "mode")
-                if req.get("mode") is not None:
-                    if req["mode"] not in ("plain", "even"):
-                        raise ValueError("mode is plain or even")
-                    self.cal.figures = req["mode"]
-                    self.player.refresh()           # what is playing follows at once
-                return {"figures": self.cal.figures}
             if cmd == "composers":
                 return page(req, "composers", compact(req, self.lib.composer_list(), COMPOSER_ROW))
             if cmd == "works":
