@@ -46,6 +46,19 @@ PIANIST_ROW = ("slug", "name", "short", "born", "died", "works")
 WORK_ROW = ("id", "title", "movement", "performer", "duration", "composer")
 
 
+def _only(req: dict, *fields: str) -> None:
+    """Refuse a field the command doesn't take: a misspelt one would otherwise be silently ignored."""
+    extra = sorted(set(req) - set(fields) - {"cmd", "id"})
+    if extra:
+        raise ValueError(f"unknown field {extra[0]!r} (this takes {', '.join(fields)})")
+
+
+def _whole(v, name: str) -> int:
+    if isinstance(v, bool) or not isinstance(v, int):
+        raise ValueError(f"{name} must be a whole number")
+    return v
+
+
 def compact(req: dict, items: list[dict], fields: tuple) -> list:
     if not req.get("compact"):
         return items
@@ -125,6 +138,9 @@ class Pianod:
         self.mode = "library"
         self.queue: list[dict] = []          # [{id, title, composer}]
         self.index = -1
+        self.loaded: str | None = None       # the work in the player: its key, speed and hands are its own
+        self.hands: list[int] = []           # the staves a performed score's notes are on ([]: no choice)
+        self.playing_hands: list[int] = []   # those of them the piano plays
         self.listeners: list = []
         self.favourites: list[str] = store.read_json(f"{DATA}/favourites.json", [])
         self.history = history.History(DATA)
@@ -157,12 +173,17 @@ class Pianod:
                 "performer": cur.get("performer_name") if cur else None,
                 "roll": cur.get("roll") if cur else None,
                 "fav": bool(cur) and cur["id"] in self.favourites,
-                "pos": round(self.player.position(), 1),
+                "pos": round(self.player.position(), 2),
                 "len": round(self.player.duration, 1),
                 "index": self.index,
                 "count": len(self.queue),
                 "next_title": self.queue[self.index + 1]["title"] if 0 <= self.index + 1 < len(self.queue) else None,
                 "volume": self.player.volume,
+                "transpose": self.player.transpose,
+                "speed": self.player.speed,
+                "sheet": bool(cur) and bool(self.lib.work(cur["id"]).get("sheet")) if cur and self._known(cur["id"]) else False,
+                "hands": self.hands,
+                "playing_hands": self.playing_hands,
                 "midi_out": self.out.connected,
                 "midi_in": self.midi_in is not None,
                 "works": len(self.lib.all_works()),
@@ -181,24 +202,58 @@ class Pianod:
                 pass
 
     # --- the queue -------------------------------------------------------------------------
+    def _known(self, work_id: str) -> bool:
+        try:
+            self.lib.work(work_id)
+            return True
+        except ValueError:
+            return False
+
     def _load_current(self) -> None:
         cur = self.queue[self.index]
         work = self.lib.work(cur["id"])
         events, duration = smf.load(self.lib.path(work))
         # Our own takes are already in the piano's sensor units: no fitting.
         take = work["url"].startswith("/recordings/")
+        if cur["id"] != self.loaded:             # another piece: as written, both hands
+            self.player.transpose, self.player.speed = 0, 1.0
+            self.hands = list(work.get("hands") or []) if work.get("score") else []
+            self.playing_hands = list(self.hands)
+            self.loaded = cur["id"]
+        if self.hands and self.playing_hands != self.hands:
+            events = self.scores.events(cur["id"], self.playing_hands) or events
         self.player.load(events, duration, cur["title"], fit=not take)
         self.observer.source = "take" if take else "library"
 
-    def _play_queue(self, works: list[dict], shuffle: bool = False) -> None:
+    def _play_queue(self, works: list[dict], shuffle: bool = False, transpose: int | None = None,
+                    speed: float | None = None, hands: list | None = None) -> None:
+        """Play these. transpose, speed and hands are how the first of them starts (the score page
+        starts a piece already in its key, at its speed, with the hands chosen)."""
         if not works:
             raise ValueError("nothing to play")
         if shuffle:
             works = random.sample(works, len(works))
         self.queue = [{"id": w["id"], "title": w["title"], "composer": w.get("composer", "")} for w in works]
         self.index = 0
+        self.loaded = None                       # chosen afresh: as written unless asked otherwise
         self._load_current()
+        if hands is not None:
+            self._set_hands(hands)
+        if transpose is not None or speed is not None:
+            self.player.reshape(transpose=transpose, speed=speed)
         self.player.play()
+
+    def _set_hands(self, play) -> None:
+        if not self.hands:
+            raise ValueError("this piece has no hands to choose between (it isn't a score the "
+                             "piano performed, or its notes don't say which hand they are)")
+        if not isinstance(play, list) or not play or not set(play) <= set(self.hands):
+            raise ValueError(f"the hands to play must be some of {self.hands}, and at least one")
+        events = self.scores.events(self.loaded, sorted(set(play)))
+        if events is None:
+            raise ValueError("this score's performance isn't on the piano any more")
+        self.playing_hands = sorted(set(play))
+        self.player.reshape(events=events)
 
     def _track_ended(self):
         """From the player's worker thread: the piece finished; on to the next."""
@@ -236,7 +291,7 @@ class Pianod:
             return {"ok": False, "error": f"{cmd}: {type(e).__name__}: {e}"}
         if cmd not in ("status", "composers", "works", "queue", "recordings", "calibrate_summary",
                        "net", "wifi_scan", "wifi_log", "companion", "pianists", "pianist_works", "collection",
-                       "favourites", "shelves", "observe", "history", "score_search", "scores"):
+                       "favourites", "shelves", "observe", "history", "score_search", "scores", "score_sheet"):
             self._push()
         return {"ok": True, **(reply or {})}
 
@@ -298,8 +353,13 @@ class Pianod:
             return {"score": self.scores.retry(str(req["id"]))}
         if cmd == "score_reimport":                 # a fresh reading of the file it was made from
             return {"score": self.scores.reimport(str(req["id"]))}
-        if cmd == "score_refresh":                  # Saxy re-performed it: fetch the new MIDI
-            return {"score": self.scores.refresh(str(req["id"]))}
+        if cmd == "score_refresh":                  # perform it again: another style, speed or parts
+            _only(req, "id", "style", "tempo_scale", "piano_parts")
+            return {"score": self.scores.refresh(str(req["id"]), req.get("style"), req.get("tempo_scale"),
+                                                 req.get("piano_parts"))}
+        if cmd == "score_sheet":                    # the printed score and its performance's clock
+            _only(req, "id")
+            return self.scores.sheet(str(req["id"]))
         if cmd == "score_remove":
             self.scores.remove(str(req["id"]))
             self._scores_changed()
@@ -390,7 +450,10 @@ class Pianod:
                     raise ValueError("play needs ids, slug, pianist, collection, favourites or all")
                 if not works:
                     raise ValueError("nothing to play there")
-                self._play_queue(works, bool(req.get("shuffle")))
+                self._play_queue(works, bool(req.get("shuffle")),
+                                 transpose=None if req.get("transpose") is None else _whole(req["transpose"], "transpose"),
+                                 speed=None if req.get("speed") is None else float(req["speed"]),
+                                 hands=req.get("hands"))
                 return {}
             if cmd == "toggle":
                 self._require_library_mode()
@@ -428,6 +491,18 @@ class Pianod:
                 return {}
             if cmd == "seek":
                 self.player.seek(float(req["t"]))
+                return {}
+            if cmd == "transpose":                   # the piece in another key, from where it is
+                _only(req, "semitones")
+                self.player.reshape(transpose=_whole(req["semitones"], "semitones"))
+                return {}
+            if cmd == "speed":                       # slower or faster (1 = as written), likewise
+                _only(req, "x")
+                self.player.reshape(speed=float(req["x"]))
+                return {}
+            if cmd == "hands":                       # which hands the piano plays; the others are Rich's
+                _only(req, "play")
+                self._set_hands(req["play"])
                 return {}
             if cmd == "volume":
                 self.player.set_volume(int(req["v"]))

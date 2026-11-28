@@ -25,7 +25,7 @@ import threading
 import time
 import urllib.request
 
-from . import catalogue, smf, sources, store
+from . import catalogue, performance, smf, sources, store
 
 LOG = logging.getLogger("pianod")
 MAX_INPUT = 40 * 1024 * 1024            # a 100-page scan; anything bigger isn't a piano piece
@@ -77,7 +77,8 @@ def trim_tail(midi: bytes) -> bytes:
 
 class Scores:
     def __init__(self, root: str, convert, on_ready=None, fetch=_download, accepts=INPUTS):
-        """convert(input_path, kind, record) -> MIDI bytes (raises PipelineError).
+        """convert(input_path, kind, record, workdir) -> {"musicxml", "perform"} (pipeline.convert:
+        the score and Zeus's performance of it) or MIDI bytes; raises PipelineError.
         on_ready(): called after a score turns ready (the daemon reloads the library).
         accepts: the input kinds the pipeline takes, best first."""
         self.dir = os.path.join(root, "scores")
@@ -110,6 +111,33 @@ class Scores:
         if not re.fullmatch(r"score-[a-z0-9-]+", sid):
             raise ValueError(f"no such score {sid!r}")
         return os.path.join(self.dir, f"{sid}.mid")
+
+    def _perform_path(self, sid: str) -> str:
+        self.midi_path(sid)                        # (checks the id)
+        return os.path.join(self.dir, sid, "perform.json")
+
+    def events(self, sid: str, hands=None):
+        """The score's performance as events, with only those hands (staves) playing. None when
+        there is only its MIDI file to play (a handoff, or a score from before pianod asked Zeus)."""
+        perform = store.read_json(self._perform_path(sid), None)
+        return performance.events(perform, set(hands) if hands else None) if perform else None
+
+    def sheet(self, sid: str) -> dict:
+        """The printed score and the clock of its performance, for the page that follows it."""
+        with self.lock:
+            rec = dict(self.items.get(sid) or {})
+        if not rec:
+            raise ValueError(f"no such score {sid!r}")
+        try:
+            with open(os.path.join(self.dir, sid, "score.musicxml"), encoding="utf-8") as f:
+                xml = f.read()
+        except OSError:
+            raise ValueError("there is no printed score for this one, only its performance") from None
+        perform = store.read_json(self._perform_path(sid), None)
+        return {"id": sid, "title": rec["title"], "composer": rec["composer"], "musicxml": xml,
+                "performance": performance.sheet(perform) if perform else None,
+                "parts": rec.get("parts") or [], "piano_parts": rec.get("piano_parts") or [],
+                "style": rec.get("style") or "musical", "tempo_scale": rec.get("tempo_scale") or 1.0}
 
     def ready(self) -> list[dict]:
         with self.lock:
@@ -197,14 +225,31 @@ class Scores:
         self.wake.set()
         return dict(r)
 
-    def refresh(self, sid: str) -> dict:
-        """Fetch the pipeline's current performance again (Saxy re-performed it: a fixed reading, a
-        new style). The score stays playable as it was until the new MIDI is in."""
+    def refresh(self, sid: str, style: str | None = None, tempo_scale: float | None = None,
+                piano_parts: list | None = None) -> dict:
+        """Perform it again: a different style or speed, other parts, or simply Zeus's current way
+        of playing it. The reading is kept (only the performance is redone) and the score stays
+        playable as it was until the new performance is in."""
         with self.lock:
             r = self.items.get(sid) or {}
-            if r.get("state") not in ("ready", "failed") or not r.get("pipeline_id"):
-                raise ValueError("only a score the pipeline has finished can be fetched again")
+            if r.get("state") not in ("ready", "failed") or r.get("source") == "saxy" or not r.get("input") \
+                    or r.get("input") == "mid":
+                raise ValueError("only a score the piano performed itself can be performed again")
+            if style is not None:
+                if style not in ("musical", "literal"):
+                    raise ValueError("style is musical or literal")
+                r["style"] = style
+            if tempo_scale is not None:
+                if not 0.25 <= float(tempo_scale) <= 4.0:
+                    raise ValueError("tempo_scale is from 0.25 to 4")
+                r["tempo_scale"] = round(float(tempo_scale), 3)
+            if piano_parts is not None:
+                known = {p["id"] for p in r.get("parts") or []}
+                if not piano_parts or not set(piano_parts) <= known:
+                    raise ValueError(f"piano_parts must be some of {sorted(known)}")
+                r["piano_parts"] = list(piano_parts)
             r.update(refresh=True, error=None)
+            r.pop("perform_job", None)             # a job for the old settings isn't the one wanted
             if r["state"] == "failed":
                 r["state"] = "queued"
             self._save()
@@ -258,10 +303,20 @@ class Scores:
         sid = rec["id"]
         src = os.path.join(self.dir, sid, f"input.{rec['input']}")
         try:
-            midi = self.convert(src, rec["input"], rec)
-            if not midi.startswith(b"MThd"):
-                raise PipelineError("the pipeline didn't return a MIDI file")
-            store.write_bytes(self.midi_path(sid), trim_tail(midi))
+            made = self.convert(src, rec["input"], rec, os.path.join(self.dir, sid))
+            if isinstance(made, dict):           # the score and its performance: the MIDI is ours to write
+                perform = made["perform"]
+                if not any(e.kind == "on" for e in performance.events(perform)):
+                    raise PipelineError("the performance has no notes")
+                smf.save(self.midi_path(sid) + ".tmp", performance.events(perform), rec["title"])
+                os.replace(self.midi_path(sid) + ".tmp", self.midi_path(sid))
+                store.write_json(self._perform_path(sid), perform)
+                rec.update(sheet=True, hands=performance.hands_of(perform), tempo=perform.get("tempoBpm"),
+                           written_tempo=perform.get("writtenTempoBpm"))
+            else:
+                if not made.startswith(b"MThd"):
+                    raise PipelineError("the pipeline didn't return a MIDI file")
+                store.write_bytes(self.midi_path(sid), trim_tail(made))
             events, _ = smf.load(self.midi_path(sid))
             if not any(e.kind == "on" for e in events):
                 raise PipelineError("the pipeline's MIDI has no notes")
@@ -273,9 +328,11 @@ class Scores:
                 update = {"warning": f"couldn't fetch the latest performance: {str(e)[:200]}"}
             else:
                 update = {"state": "failed", "error": str(e)[:300], "done": time.time()}
-        # what the pipeline noted on the record (its own id for the score, so a retry after Rich
-        # chose the part in Saxy continues that score; a doubtful-reading warning)
-        update = {**{k: rec[k] for k in ("pipeline_id", "warning", "warnings") if k in rec}, **update}
+        # what the pipeline noted on the record: the parts it found (so Rich can choose), a job
+        # still running at Zeus (so a retry continues it), its warnings, what was performed
+        noted = ("warning", "warnings", "parts", "piano_parts", "omr_job", "perform_job", "reading",
+                 "performed_as", "revision", "sheet", "hands", "tempo", "written_tempo")
+        update = {**{k: rec.get(k) for k in noted if k in rec or k.endswith("_job")}, **update}
         with self.lock:
             if sid in self.items:                # (removed while it converted: forget it)
                 self.items[sid].update(update)

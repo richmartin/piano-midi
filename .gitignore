@@ -6,3 +6,4 @@ __pycache__/
 *.pyc
 image/work/
 image/cache/
+node_modules/

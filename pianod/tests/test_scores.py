@@ -1,3 +1,4 @@
+import os
 import json
 
 import mido
@@ -31,7 +32,7 @@ def root(tmp_path):
 def test_a_fetched_score_converts_and_joins_its_composer(root):
     seen = {}
 
-    def convert(path, kind, rec):
+    def convert(path, kind, rec, workdir):
         seen["kind"] = kind
         assert open(path, "rb").read() == b"MThd mechanical"
         return midi_bytes()
@@ -58,7 +59,7 @@ def test_a_fetched_score_converts_and_joins_its_composer(root):
 def test_a_failed_conversion_is_kept_with_its_reason_and_can_retry(root):
     calls = []
 
-    def convert(path, kind, rec):
+    def convert(path, kind, rec, workdir):
         calls.append(1)
         if len(calls) == 1:
             raise scores.PipelineError("the reading was doubtful")
@@ -182,8 +183,7 @@ def test_ids_fold_accents():
 def test_a_reperformed_score_is_fetched_again_and_stays_playable_meanwhile(root):
     versions = [midi_bytes(), midi_bytes(((60, 2.0),))]
 
-    def convert(path, kind, rec):
-        rec["pipeline_id"] = "s1"
+    def convert(path, kind, rec, workdir):
         return versions.pop(0)
 
     s = scores.Scores(root, convert)
@@ -203,8 +203,7 @@ def test_a_reperformed_score_is_fetched_again_and_stays_playable_meanwhile(root)
 def test_a_failed_fetch_again_keeps_the_performance_it_had(root):
     calls = []
 
-    def convert(path, kind, rec):
-        rec["pipeline_id"] = "s1"
+    def convert(path, kind, rec, workdir):
         calls.append(1)
         if len(calls) > 1:
             raise scores.PipelineError("The piano's part could not be timed.")
@@ -223,9 +222,9 @@ def test_a_failed_fetch_again_keeps_the_performance_it_had(root):
 def test_reimport_makes_a_fresh_score_from_the_stored_file(root):
     seen = []
 
-    def convert(path, kind, rec):
-        seen.append((open(path, "rb").read(), rec.get("pipeline_id")))
-        rec["pipeline_id"] = f"s{len(seen)}"
+    def convert(path, kind, rec, workdir):
+        seen.append((open(path, "rb").read(), rec.get("revision")))
+        rec["revision"] = f"s{len(seen)}"
         return midi_bytes()
 
     s = scores.Scores(root, convert, fetch=lambda u: b"%PDF mutopia", accepts=("pdf",))
@@ -236,7 +235,7 @@ def test_reimport_makes_a_fresh_score_from_the_stored_file(root):
     assert new["id"] != old["id"] and new["source"] == "mutopia" and new["ref"] == "1590"
     s.step()
     assert seen == [(b"%PDF mutopia", None), (b"%PDF mutopia", None)]   # a new pipeline score, same file
-    assert {r["id"]: r["pipeline_id"] for r in s.list()} == {old["id"]: "s1", new["id"]: "s2"}
+    assert {r["id"]: r["revision"] for r in s.list()} == {old["id"]: "s1", new["id"]: "s2"}
 
 
 def test_remove_takes_the_downloaded_file_too(root, tmp_path):
@@ -245,3 +244,82 @@ def test_remove_takes_the_downloaded_file_too(root, tmp_path):
     s.step()
     s.remove(sid)
     assert not (tmp_path / "scores" / sid).exists() and not (tmp_path / "scores" / f"{sid}.mid").exists()
+
+
+PERFORM = {"notes": [{"startMs": 0.0, "endMs": 500.0, "pitch": 72, "velocity": 70, "measure": 1, "staff": 1,
+                      "scoreNoteId": "zn1"},
+                     {"startMs": 1000.0, "endMs": 1900.0, "pitch": 48, "velocity": 50, "measure": 2, "staff": 2,
+                      "scoreNoteId": "zn2", "scoreTiedIds": ["zn3"]}],
+           "pedals": [{"atMs": 0.0, "cc": 64, "value": 127}], "barsMs": [0, 1000.0, 2000.0],
+           "measureMap": [{"index": 0, "measure": 1}, {"index": 1, "measure": 2}],
+           "tempoBpm": 60.0, "writtenTempoBpm": 80.0, "durationMs": 2000.0, "style": "musical"}
+
+
+def zeus_like(asked):
+    def convert(path, kind, rec, workdir):
+        asked.append({k: rec.get(k) for k in ("style", "tempo_scale", "piano_parts")})
+        open(os.path.join(workdir, "score.musicxml"), "w").write("<score-partwise/>")
+        rec["parts"] = [{"id": "P1", "name": "Voice", "staves": 1}, {"id": "P2", "name": "Piano", "staves": 2}]
+        rec.setdefault("piano_parts", ["P2"])
+        return {"musicxml": "<score-partwise/>", "perform": PERFORM}
+    return convert
+
+
+def test_a_performed_score_keeps_its_print_and_its_clock(root):
+    s = scores.Scores(root, zeus_like([]))
+    sid = s.add_upload("lied.musicxml", b"<score-partwise/>", {"title": "Ständchen", "composer": "Schubert"})["id"]
+    s.step()
+    [r] = s.list()
+    assert r["state"] == "ready" and r["sheet"] and r["hands"] == [1, 2] and r["tempo"] == 60.0
+    assert r["duration"] == 1.9                                    # the MIDI pianod wrote from the notes
+    sheet = s.sheet(sid)
+    assert sheet["musicxml"] == "<score-partwise/>" and sheet["piano_parts"] == ["P2"]
+    p = sheet["performance"]
+    assert p["barsMs"] == [0, 1000, 2000] and p["measures"] == [1, 2] and p["hands"] == [1, 2]
+    assert p["notes"] == [[0, 500, 72, 1, 0, "zn1"], [1000, 1900, 48, 2, 1, "zn2", ["zn3"]]]
+    assert [e.a for e in s.events(sid, hands=[2]) if e.kind == "on"] == [48]
+    assert len([e for e in s.events(sid) if e.kind == "on"]) == 2
+    with pytest.raises(ValueError, match="no such score"):
+        s.sheet("score-nothing")
+
+
+def test_a_handoff_has_no_print_to_show(root):
+    s = scores.Scores(root, convert=None)
+    sid = s.add_ready({"title": "Blue Bossa", "source": {"kind": "saxy", "ref": "saxy:1"}}, midi_bytes())["id"]
+    assert s.events(sid) is None
+    with pytest.raises(ValueError, match="no printed score"):
+        s.sheet(sid)
+    with pytest.raises(ValueError, match="performed itself"):
+        s.refresh(sid)
+
+
+def test_performing_again_with_a_style_speed_or_parts(root):
+    asked = []
+    s = scores.Scores(root, zeus_like(asked))
+    sid = s.add_upload("lied.musicxml", b"<score-partwise/>", {})["id"]
+    s.step()
+    for bad in ({"style": "jazzy"}, {"tempo_scale": 9}, {"piano_parts": ["P9"]}, {"piano_parts": []}):
+        with pytest.raises(ValueError):
+            s.refresh(sid, **bad)
+    r = s.refresh(sid, style="literal", tempo_scale=0.75, piano_parts=["P1", "P2"])
+    assert r["state"] == "ready"                                   # still playable meanwhile
+    s.step()
+    assert asked[-1] == {"style": "literal", "tempo_scale": 0.75, "piano_parts": ["P1", "P2"]}
+    assert s.sheet(sid)["style"] == "literal" and s.sheet(sid)["tempo_scale"] == 0.75
+
+
+def test_a_score_waiting_for_a_choice_of_part_keeps_the_parts_found(root):
+    def convert(path, kind, rec, workdir):
+        rec["parts"] = [{"id": "P1", "name": "Violin", "staves": 1}, {"id": "P2", "name": "Cello", "staves": 1}]
+        if not rec.get("piano_parts"):
+            raise scores.PipelineError("which part should the piano play? This score has Violin, Cello")
+        return {"musicxml": "<score-partwise/>", "perform": PERFORM}
+
+    s = scores.Scores(root, convert)
+    sid = s.add_upload("duo.musicxml", b"<score-partwise/>", {})["id"]
+    s.step()
+    [r] = s.list()
+    assert r["state"] == "failed" and [p["name"] for p in r["parts"]] == ["Violin", "Cello"]
+    s.refresh(sid, piano_parts=["P2"])
+    s.step()
+    assert s.list()[0]["state"] == "ready"

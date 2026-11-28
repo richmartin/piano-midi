@@ -387,3 +387,44 @@ body.chatting .ask-fab { opacity: 0; pointer-events: none; }
 .score-import summary { cursor: pointer; color: var(--brass); font-weight: 600; }
 .score-import form { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .score-import .note, .scores .note { margin: 6px 0 0; opacity: .8; }
+
+/* --- the score page: the printed music on ivory paper, lit as the piano plays it --- */
+.hero .eyebrow a { color: inherit; text-decoration: none; }
+.hero .eyebrow a:hover { color: var(--brass-hi); }
+.works .score .title a { color: inherit; text-decoration: none; }
+.works .score .title a:hover { color: var(--brass-hi); }
+.part-pick { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.part-pick .chip { padding: 3px 10px; font: inherit; font-size: 14px; color: var(--ivory); cursor: pointer; }
+.sheet-wrap { margin-top: 22px; }
+.sheet-controls {
+  position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center;
+  padding: 12px 0; background: linear-gradient(var(--ebony) 82%, transparent);
+}
+.sheet-group { display: inline-flex; align-items: center; gap: 6px; }
+.sheet-label { font: 600 12px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.sheet-value { min-width: 9.5ch; text-align: center; font-variant-numeric: tabular-nums; color: var(--ivory-2); }
+.sheet-controls .chip { font: inherit; color: var(--ivory); cursor: pointer; }
+.sheet-controls .chip[disabled] { opacity: .35; pointer-events: none; }
+.sheet-controls .chip.step { width: 34px; padding: 5px 0; text-align: center; font-size: 19px; line-height: 1; }
+.sheet-controls .chip.hand[aria-pressed="true"] { background: var(--brass); border-color: var(--brass); color: var(--ebony); }
+.sheet-controls .chip.hand[aria-pressed="false"] { color: var(--muted); text-decoration: line-through; }
+.sheet-follow { color: var(--ivory-2); font-size: 15px; cursor: pointer; }
+.sheet-follow input { accent-color: var(--brass); }
+.sheet-paper {
+  position: relative; background: #f6f0e1; color: #1b1612; border-radius: 4px; padding: 16px;
+  box-shadow: 0 1px 0 #fff8 inset, 0 18px 50px #0009; min-height: 200px; overflow: hidden;
+}
+.sheet-page svg { display: block; width: 100%; height: auto; }
+.sheet-wait { color: #6d6252; font: 400 19px var(--serif); text-align: center; padding: 60px 0; margin: 0; }
+.sheet-paper g.measure { cursor: pointer; }
+.sheet-paper g.note.sounding, .sheet-paper g.note.sounding * { fill: #b3261a; stroke: #b3261a; }
+.sheet-paper g.staff.yours g.note, .sheet-paper g.staff.yours g.rest, .sheet-paper g.staff.yours g.beam,
+.sheet-paper g.staff.yours g.chord { opacity: .42; }
+.sheet-paper g.staff.yours g.note.sounding { opacity: 1; }
+.sheet-paper g.staff.yours g.note.sounding, .sheet-paper g.staff.yours g.note.sounding * { fill: #1f6f8b; stroke: #1f6f8b; }
+.sheet-bar {
+  position: absolute; pointer-events: none; border-radius: 4px; background: #c9a24a2e;
+  box-shadow: 0 0 0 1px #c9a24a66 inset;
+}
+.sheet-bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: var(--at, 0%); width: 2px; background: #b3261a99; }
+@media (max-width: 640px) { .sheet-value { min-width: 7ch; } .sheet-controls { gap: 8px 14px; } }

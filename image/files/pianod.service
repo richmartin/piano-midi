@@ -25,15 +25,12 @@ Environment=PIANO_ECHO_MS=250
 Environment=PIANO_SYSLOG=192.168.0.51:1514
 # Quiet hours: Saxy's Band (POST /api/events) takes dry runs only (live.py).
 Environment=PIANO_CURFEW=22:00-07:00
-# The companion (companion.py) asks Zeus, the fleet's AI gateway, never a model directly. Its
-# token is machine-local and never in this repo: ZEUS_TOKEN=... in /var/lib/piano/zeus.env
-# (root, 0600), matched by piano:<token> in Zeus's ZEUS_TOKENS. Without it the companion says so.
+# Zeus, the fleet's AI services, never a model directly: the companion (companion.py) asks it what
+# to play, and Scores (pipeline.py) has it read printed music and perform it. The token is
+# machine-local and never in this repo: ZEUS_TOKEN=... in /var/lib/piano/zeus.env (root, 0600),
+# matched by piano:<token> in Zeus's ZEUS_TOKENS. Without it both say so and nothing else stops.
 Environment=ZEUS_URL=http://192.168.0.51:8390
 EnvironmentFile=-/var/lib/piano/zeus.env
-# Scores (pipeline.py): sheet music goes to Saxy's pipeline, which reads and performs it. Its token is
-# Saxy's PIANO_SCORES_TOKEN, machine-local like Zeus's: SAXY_TOKEN=... in /var/lib/piano/saxy.env.
-Environment=SAXY_URL=http://192.168.0.51:8570
-EnvironmentFile=-/var/lib/piano/saxy.env
 
 [Install]
 WantedBy=multi-user.target

@@ -364,3 +364,79 @@ def test_a_score_handed_over_by_saxy_plays_and_shows_under_its_composer(d, tmp_p
     ok(d, "score_remove", id=sid)
     with pytest.raises(ValueError):
         d.lib.work(sid)
+
+
+PERFORM = {"notes": [{"startMs": 0.0, "endMs": 30.0, "pitch": 72, "velocity": 70, "measure": 1, "staff": 1},
+                     {"startMs": 0.0, "endMs": 30.0, "pitch": 48, "velocity": 50, "measure": 1, "staff": 2}],
+           "pedals": [], "barsMs": [0, 40.0], "measureMap": [{"index": 0, "measure": 1}],
+           "tempoBpm": 60.0, "writtenTempoBpm": 60.0, "durationMs": 40.0, "style": "musical"}
+
+
+@pytest.fixture
+def score(d):
+    """A score the piano performed itself: its print, and a performance that knows the hands."""
+    def convert(path, kind, rec, workdir):
+        open(os.path.join(workdir, "score.musicxml"), "w").write("<score-partwise/>")
+        rec["parts"] = [{"id": "P1", "name": "Piano", "staves": 2}]
+        return {"musicxml": "<score-partwise/>", "perform": PERFORM}
+    d.scores.convert = convert
+    sid = d.scores.add_upload("a.musicxml", b"<score-partwise/>", {"title": "Prelude in C", "composer": "Bach, J.S."})["id"]
+    d.scores.step()
+    return sid
+
+
+def test_a_score_plays_one_hand_and_says_so(d, score):
+    ok(d, "play", ids=[score])
+    st = d.state()
+    assert st["sheet"] and st["hands"] == [1, 2] and st["playing_hands"] == [1, 2]
+    assert wait_for(lambda: not d.player.playing)
+    assert sorted(m[1] for m in d.out.sent if m[0] == "on") == [48, 72]
+    d.out.sent.clear()
+    ok(d, "hands", play=[2])                              # the left hand alone: Rich plays the right
+    assert d.state()["playing_hands"] == [2]
+    ok(d, "toggle")
+    assert wait_for(lambda: not d.player.playing)
+    assert [m[1] for m in d.out.sent if m[0] == "on"] == [48]
+    for bad in ([], [3], "left"):
+        assert not d.handle({"cmd": "hands", "play": bad})["ok"]
+    ok(d, "play", ids=["file-id-000001"])                 # a recording has no hands to choose
+    assert d.state()["hands"] == [] and not d.state()["sheet"]
+    r = d.handle({"cmd": "hands", "play": [1]})
+    assert not r["ok"] and "hands" in r["error"]
+
+
+def test_key_and_speed_are_set_reported_and_forgotten_with_the_piece(d):
+    ok(d, "play", ids=["file-id-000001", "file-id-000002"])
+    ok(d, "transpose", semitones=-2)
+    ok(d, "speed", x=0.5)
+    st = d.state()
+    assert st["transpose"] == -2 and st["speed"] == 0.5
+    assert not d.handle({"cmd": "transpose", "semitones": 40})["ok"]
+    assert not d.handle({"cmd": "speed", "x": 0})["ok"]
+    assert not d.handle({"cmd": "speed"})["ok"] and not d.handle({"cmd": "transpose", "x": 1})["ok"]
+    assert wait_for(lambda: ("on", 58, 80) in d.out.sent or any(m[:2] == ("on", 58) for m in d.out.sent))
+    ok(d, "next")                                         # another piece starts as it was written
+    st = d.state()
+    assert st["transpose"] == 0 and st["speed"] == 1.0
+
+
+def test_the_sheet_of_a_score_and_performing_it_again(d, score):
+    r = ok(d, "score_sheet", id=score)
+    assert r["musicxml"] == "<score-partwise/>" and r["performance"]["barsMs"] == [0, 40]
+    assert not d.handle({"cmd": "score_sheet", "id": "score-nothing"})["ok"]
+    assert not d.handle({"cmd": "score_sheet"})["ok"]
+    ok(d, "score_refresh", id=score, style="literal", tempo_scale=0.8)
+    assert d.scores.list()[0]["style"] == "literal" and d.scores.list()[0]["tempo_scale"] == 0.8
+    assert not d.handle({"cmd": "score_refresh", "id": score, "style": "swing"})["ok"]
+    assert not d.handle({"cmd": "score_refresh", "id": score, "tempo": 0.8})["ok"]       # a misspelt field is refused
+
+
+def test_a_score_can_start_in_its_key_at_its_speed_with_one_hand(d, score):
+    ok(d, "play", ids=[score], transpose=2, speed=0.5, hands=[1])
+    st = d.state()
+    assert st["transpose"] == 2 and st["speed"] == 0.5 and st["playing_hands"] == [1]
+    assert wait_for(lambda: not d.player.playing)
+    assert [m[1] for m in d.out.sent if m[0] == "on"] == [74]
+    assert not d.handle({"cmd": "play", "ids": ["file-id-000001"], "hands": [1]})["ok"]     # a recording has none
+    ok(d, "play", ids=[score])                           # chosen again plainly: as written
+    assert d.state()["transpose"] == 0 and d.state()["playing_hands"] == [1, 2]

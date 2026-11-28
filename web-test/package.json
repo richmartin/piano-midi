@@ -1,0 +1,8 @@
+{
+  "name": "piano-web-test",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end tests of the web player, driven through a real browser against a real pianod (no piano needed).",
+  "scripts": { "test": "node --test --test-timeout=120000 *.e2e.mjs" },
+  "devDependencies": { "playwright-core": "1.62.0" }
+}

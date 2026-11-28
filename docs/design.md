@@ -344,3 +344,31 @@ the favourites and the play history, and can play what it suggests.
   `DATA/history.jsonl`, from the daemon's state once a second.
 - The browser keeps the conversation (sessionStorage) and sends the last turns each time;
   pianod holds nothing between turns.
+
+
+## Scores: sheet music the piano plays, and the page that follows it (2026-11-28)
+
+Two shelves, kept apart on purpose: **recordings** (MIDI of someone's playing, the library above) and
+**scores** (printed music, which becomes playable because Zeus can perform it).
+
+- **pianod asks Zeus itself** (pipeline.py): `/ai/v1/omr` reads a PDF into MusicXML, `/ai/v1/perform`
+  turns MusicXML into a performance. No other app is in the path (until 2026-11-28 the piano's scores
+  went through Saxy, the saxophone course; Saxy's "Keep on the piano", `score_add`, still works and is
+  Saxy's own feature). MusicXML that arrives as MusicXML is never "read". Parsing a score for its
+  parts, unpacking `.mxl` and writing the MIDI file are ordinary code and live here.
+- **What is kept per score** (`scores/<id>/`): the file it came from, `score.musicxml` (with Zeus's id
+  on every note when Zeus supplied it), `perform.json` (Zeus's reply, whole), and `<id>.mid` beside
+  the folder, written from the notes so the badge, the companion and the library treat a score as any
+  other work.
+- **The piano's settings for the piece in the player** (player.py `reshape`, state `transpose`,
+  `speed`, `hands`, `playing_hands`): key (half steps; a note pushed off the keyboard comes back an
+  octave), speed (0.25 to 2, the piece's own time is unchanged so a bar is always where it was), and
+  which hands the piano plays (the staves of the performance; the other hand is the player's). They
+  are forgotten when another piece is chosen. Key and speed work for recordings too.
+- **The score page** (`#/score/<id>`, web/app.js): `score_sheet` returns the MusicXML and the
+  performance's clock (`barsMs`, the printed bar of each performed bar, every note with its printed
+  note id). Verovio (web/vendor, LGPL, no model) engraves it in the browser, in the key chosen; the
+  page marks the bar the piano is in, lights the notes sounding (the piano's in red, the hand left to
+  the player in blue and drawn lighter), turns the page, and a click in a bar goes there.
+- **Tests**: pianod/tests (pipeline against a scripted Zeus, the store, the player, the daemon) and
+  web-test/ (a real browser against a real pianod with a captured MIDI out: `cd web-test && npm test`).

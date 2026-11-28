@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""A real pianod for the browser tests: its web API and the web player on a port, a captured MIDI out
+instead of a piano, and one score already performed (four bars, a note in each hand in every bar, each
+performed note naming its printed note, as Zeus's perform does).
+
+    harness.py <port> <data dir>      prints "ready" when serving; GET /api/state as usual.
+"""
+import json
+import os
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "pianod"))
+port, data = int(sys.argv[1]), sys.argv[2]
+os.environ.update(PIANO_DATA=data, PIANO_WEB=os.path.join(HERE, "..", "web"), PIANO_HTTP=str(port))
+
+from pianod import daemon, web  # noqa: E402
+from pianod.midiio import CollectOut  # noqa: E402
+
+BAR = 1500.0
+RIGHT, LEFT = [72, 74, 76, 77], [48, 50, 52, 53]
+STEP = {72: ("C", 5), 74: ("D", 5), 76: ("E", 5), 77: ("F", 5), 48: ("C", 3), 50: ("D", 3), 52: ("E", 3), 53: ("F", 3)}
+
+
+def note(nid, pitch, staff):
+    step, octave = STEP[pitch]
+    return (f'<note id="{nid}"><pitch><step>{step}</step><octave>{octave}</octave></pitch><duration>4</duration>'
+            f'<voice>{staff}</voice><type>whole</type><staff>{staff}</staff></note>')
+
+
+def fixture():
+    measures, notes = [], []
+    for i in range(4):
+        attrs = ('<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats>'
+                 '<beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef>'
+                 '<clef number="2"><sign>F</sign><line>4</line></clef></attributes>') if i == 0 else ""
+        r, l = f"zn{2 * i + 1}", f"zn{2 * i + 2}"
+        measures.append(f'<measure number="{i + 1}">{attrs}{note(r, RIGHT[i], 1)}<backup><duration>4</duration></backup>'
+                        f'{note(l, LEFT[i], 2)}</measure>')
+        for nid, pitch, staff in ((r, RIGHT[i], 1), (l, LEFT[i], 2)):
+            notes.append({"startMs": i * BAR, "endMs": i * BAR + BAR - 100, "pitch": pitch, "velocity": 60,
+                          "part": "P1", "measure": i + 1, "noteId": nid, "staff": staff, "scoreNoteId": nid})
+    xml = ('<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano'
+           '</part-name></score-part></part-list><part id="P1">' + "".join(measures) + "</part></score-partwise>")
+    perform = {"notes": notes, "pedals": [], "barsMs": [i * BAR for i in range(5)],
+               "measureMap": [{"index": i, "measure": i + 1} for i in range(4)], "tempoBpm": 160.0,
+               "writtenTempoBpm": 160.0, "durationMs": 4 * BAR, "style": "musical", "warnings": []}
+    return xml, perform
+
+
+os.makedirs(os.path.join(data, "midi-files"), exist_ok=True)
+with open(os.path.join(data, "library.json"), "w") as f:
+    json.dump({"composers": []}, f)
+daemon.DATA = data
+d = daemon.Pianod(out=CollectOut(), midi_in=None)
+xml, perform = fixture()
+
+
+def convert(path, kind, rec, workdir):
+    with open(os.path.join(workdir, "score.musicxml"), "w") as f:
+        f.write(xml)
+    rec["parts"] = [{"id": "P1", "name": "Piano", "staves": 2}]
+    rec["piano_parts"] = ["P1"]
+    return {"musicxml": xml, "perform": perform}
+
+
+d.scores.convert = convert
+if not d.scores.list():
+    d.scores.add_upload("four-bars.musicxml", xml.encode(), {"title": "Four Bars", "composer": "Bach, J.S."})
+    d.scores.step()
+if web.serve(d, data, port) is None:
+    sys.exit("port in use")
+
+
+def push():
+    while True:
+        time.sleep(1.0)
+        d._push()
+
+
+threading.Thread(target=push, daemon=True).start()
+print("ready", flush=True)
+while True:
+    time.sleep(3600)

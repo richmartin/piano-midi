@@ -128,3 +128,52 @@ def test_on_event_reports_note_ons():
     p.play()
     assert wait_for(lambda: not p.playing)
     assert seen == [60, 62]
+
+
+def test_shape_moves_key_and_speed_but_never_off_the_keyboard():
+    from pianod.player import shape
+    assert shape(EVENTS) is EVENTS
+    moved = shape(EVENTS + [Event("cc", 0.4, 64, 127)], transpose=2, speed=0.5)
+    assert [(e.kind, e.time, e.a) for e in moved] == [("on", 0.0, 62), ("off", 0.4, 62), ("on", 0.4, 64),
+                                                     ("off", 0.8, 64), ("cc", 0.8, 64)]     # the pedal isn't a key
+    assert [e.a for e in shape([Event("on", 0, 107, 9), Event("on", 0, 22, 9)], transpose=3)] == [98, 25]
+    assert [e.a for e in shape([Event("on", 0, 22, 9)], transpose=-3)] == [31]             # back up an octave
+
+
+def test_slower_takes_longer_but_the_piece_is_still_its_own_length():
+    out = CollectOut()
+    now = [100.0]
+    p = Player(out, clock=lambda: now[0])
+    p.load(EVENTS, 0.4, "t")
+    p.set_volume(11)
+    p.reshape(speed=0.5)
+    assert p.duration == 0.4
+    p.play()
+    now[0] += 0.3                      # 0.3 s of playing at half speed is 0.15 s into the piece
+    assert abs(p.position() - 0.15) < 1e-9
+    p.pause()
+    p.seek(0.2)                        # seek speaks of the piece, too
+    assert abs(p.position() - 0.2) < 1e-9
+    p.reshape(speed=2.0)               # changing speed keeps the place
+    assert abs(p.position() - 0.2) < 1e-9
+    for bad in ({"speed": 3}, {"speed": 0.1}, {"transpose": 13}):
+        try:
+            p.reshape(**bad)
+            assert False, bad
+        except ValueError:
+            pass
+
+
+def test_reshape_while_playing_carries_on_in_the_new_key_with_other_notes():
+    out = CollectOut()
+    p = Player(out)
+    ended = []
+    p.on_ended = lambda: ended.append(True)
+    p.load(EVENTS, 0.4, "t")
+    p.set_volume(11)
+    p.play()
+    assert wait_for(lambda: ("on", 60, 100) in out.sent)
+    p.reshape(transpose=12, events=EVENTS[2:])           # the first note left out, an octave up
+    assert wait_for(lambda: ended)
+    ons = [m for m in out.sent if m[0] == "on"]
+    assert ons == [("on", 60, 100), ("on", 74, 100)]

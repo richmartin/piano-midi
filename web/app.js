@@ -97,10 +97,12 @@ function onState(st) {
   renderPlayer();
   markPlaying();
   chat.mark();
+  sheet.onState();
   if (first) {
     loadFavourites();
     if (location.hash.replace(/^#\/?/, "") === "") home();       // the collections come from the piano
     if (location.hash.startsWith("#/scores")) scores();          // so do the scores
+    if (location.hash.startsWith("#/score/")) route();
   }
 }
 
@@ -129,7 +131,7 @@ async function star(id, btn) {
 function position() {
   const st = piano.state;
   if (!st) return 0;
-  const extra = st.playing ? (performance.now() - piano.at) / 1000 : 0;
+  const extra = st.playing ? ((performance.now() - piano.at) / 1000) * (st.speed || 1) : 0;   // pos is in the piece's own time
   return Math.min(st.len || 0, (st.pos || 0) + extra);
 }
 
@@ -409,7 +411,7 @@ function search(q) {
   bindWorks(ws);
 }
 
-// --- scores: sheet music the piano learns to play (pianod's scores.py, via Saxy's pipeline) ---
+// --- scores: sheet music the piano learns to play (pianod's scores.py; Zeus reads and performs it) ---
 const SCORE_STATE = { queued: "Waiting", converting: "Learning it…", ready: "Ready", failed: "Didn't work" };
 let scoresTimer;
 
@@ -493,26 +495,35 @@ async function refreshScores() {
   const ss = r.scores;
   list.innerHTML = ss.length ? ss.map((s, i) => `<li class="work score state-${s.state}" data-id="${esc(s.id)}">
     <span class="num"><span class="n-text">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></span>
-    <div><div class="title">${esc(s.title)}</div>
+    <div><div class="title">${s.state === "ready" && s.sheet ? `<a href="#/score/${esc(s.id)}">${esc(s.title)}</a>` : esc(s.title)}</div>
       <div class="sub">${esc(s.composer)} · <span class="badge">${SCORE_STATE[s.state] || esc(s.state)}</span>
-      ${s.warning ? ` · ${esc(s.warning)}` : ""}${s.state === "failed" && s.error ? `<br>${linkify(s.error)}` : ""}</div></div>
+      ${s.state === "ready" && s.sheet ? ` · <a href="#/score/${esc(s.id)}">open the score</a>` : ""}
+      ${s.warning ? ` · ${esc(s.warning)}` : ""}${s.state === "failed" && s.error ? `<br>${linkify(s.error)}` : ""}
+      ${s.state === "failed" && !s.piano_parts && (s.parts || []).length > 1 ? `<br><span class="part-pick">The piano plays: ${s.parts.map(p =>
+        `<button class="chip" data-part="${esc(p.id)}" data-score="${esc(s.id)}">${esc(p.name || p.id)}</button>`).join("")}
+        <button class="chip" data-part="*" data-score="${esc(s.id)}">all of them</button></span>` : ""}</div></div>
     <span class="dur">${s.state === "ready" ? mmss(s.duration) : s.state === "failed"
       ? `<button class="btn" data-retry="${esc(s.id)}">Try again</button>` : ""}</span>
-    ${s.state === "ready" && s.pipeline_id ? `<button class="star rm" data-refresh="${esc(s.id)}" aria-label="Fetch the latest performance" title="Fetch Saxy's latest performance">↻</button>` : ""}
+    ${s.state === "ready" && s.input && s.input !== "mid" && s.source !== "saxy" ? `<button class="star rm" data-refresh="${esc(s.id)}" aria-label="Perform it again" title="Have it performed again">↻</button>` : ""}
     <button class="star rm" data-rm="${esc(s.id)}" aria-label="Remove">×</button>
   </li>`).join("") : `<p class="empty">None yet. Search above, or import a file.</p>`;
   list.querySelectorAll(".work.state-ready").forEach(li => li.onclick = e => {
-    if (!e.target.closest("button")) play({ ids: [li.dataset.id] });
+    if (!e.target.closest("button, a")) play({ ids: [li.dataset.id] });
   });
   list.querySelectorAll("[data-refresh]").forEach(b => b.onclick = async () => {
-    if (await api("score_refresh", { id: b.dataset.refresh })) toast("Fetching the latest performance");
+    if (await api("score_refresh", { id: b.dataset.refresh })) { toast("Performing it again"); refreshScores(); }
+  });
+  list.querySelectorAll("[data-part]").forEach(b => b.onclick = async () => {
+    const s = ss.find(x => x.id === b.dataset.score);
+    const parts = b.dataset.part === "*" ? s.parts.map(p => p.id) : [b.dataset.part];
+    if (await api("score_refresh", { id: s.id, piano_parts: parts })) refreshScores();
   });
   list.querySelectorAll("[data-retry]").forEach(b => b.onclick = async () => { await api("score_retry", { id: b.dataset.retry }); refreshScores(); });
   list.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
     if (confirm("Remove this score from the piano?")) { await api("score_remove", { id: b.dataset.rm }); refreshScores(); }
   });
   markPlaying();
-  if (ss.some(s => s.state === "queued" || s.state === "converting")) scoresTimer = setTimeout(refreshScores, 5000);
+  if (ss.some(s => s.state === "queued" || s.state === "converting" || s.refresh)) scoresTimer = setTimeout(refreshScores, 5000);
 }
 
 const linkify = t => esc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
@@ -521,13 +532,257 @@ function notFound() {
   view.innerHTML = `<div class="hero"><div><h1>Not here</h1><p class="lede">That page isn't in the library. <a href="#/" style="color:var(--brass)">Back to the start</a>.</p></div></div>`;
 }
 
+// --- the score page ----------------------------------------------------------------------------
+// A score on the music desk: the printed page, drawn in the browser, following the piano as it plays.
+//
+// pianod holds the score (MusicXML) and Zeus's performance of it: where every bar starts and, for every
+// note played, which printed note it is. The page is engraved here by Verovio (vendor/, LGPL: ordinary
+// code, no model) and lit from pianod's clock. Key, speed and which hands play are the piano's own
+// settings for the piece (pianod's transpose / speed / hands), so the page and the strings always agree.
+
+const sheet = (() => {
+  let tk = null, loading = null;            // the engraver, once
+  let cur = null;                           // {id, data, perf, want: {transpose, speed, hands}, ...} for the open page
+  let raf = 0;
+
+  function engraver() {
+    if (tk) return Promise.resolve(tk);
+    if (!loading) loading = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "vendor/verovio-toolkit-wasm.js";
+      s.onerror = () => { loading = null; reject(new Error("the engraver didn't load")); };
+      s.onload = () => {
+        const started = Date.now();
+        (function ready() {                  // its WebAssembly finishes loading a moment after the script
+          try { tk = new verovio.toolkit(); resolve(tk); }
+          catch (e) { Date.now() - started > 20000 ? reject(e) : setTimeout(ready, 60); }
+        })();
+      };
+      document.head.append(s);
+    });
+    return loading;
+  }
+
+  const HAND = { 1: "Right hand", 2: "Left hand" };
+  const handName = h => HAND[h] || `Staff ${h}`;
+  const loaded = () => !!(cur && piano.state && piano.state.id === cur.id);
+  // What the controls show: the piano's own settings while this score is in the player, else what
+  // was chosen here for when it starts.
+  const now = () => {
+    const st = piano.state;
+    return loaded()
+      ? { transpose: st.transpose || 0, speed: st.speed || 1, hands: st.playing_hands && st.playing_hands.length ? st.playing_hands : cur.want.hands }
+      : cur.want;
+  };
+
+  function keyText(n) {
+    return n === 0 ? "As written" : `${Math.abs(n)} half step${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "up" : "down"}`;
+  }
+
+  async function open(id) {
+    cancelAnimationFrame(raf);
+    cur = null;
+    view.innerHTML = `<div class="hero"><div><p class="eyebrow"><a href="#/scores">Scores</a></p><h1 id="sheet-title">…</h1>
+      <p class="lede" id="sheet-sub">Fetching the score from the piano…</p></div></div>
+      <section class="sheet-wrap"><div id="sheet-controls" class="sheet-controls"></div>
+      <div id="sheet-paper" class="sheet-paper" aria-label="The score"><p class="sheet-wait">Setting the type…</p></div></section>`;
+    if (!piano.reachable) { $("#sheet-sub").textContent = "Scores live on the piano, and it isn't connected just now."; $("#sheet-paper").innerHTML = ""; return; }
+    const data = await api("score_sheet", { id });
+    if (!data || !$("#sheet-paper")) { if ($("#sheet-paper")) { $("#sheet-sub").textContent = "This score can't be shown."; $("#sheet-paper").innerHTML = ""; } return; }
+    const perf = data.performance;
+    cur = { id, data, perf, want: { transpose: 0, speed: 1, hands: perf ? perf.hands.slice() : [] }, drawn: null,
+            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true };
+    $("#sheet-title").textContent = data.title;
+    $("#sheet-sub").textContent = [data.composer, perf && perf.style === "literal" ? "played exactly as written" : perf ? "played with expression" : null,
+      perf && perf.tempo ? `${Math.round(perf.tempo)} beats a minute` : null].filter(Boolean).join(" · ");
+    controls();
+    await draw();
+    frame();
+  }
+
+  function controls() {
+    const box = $("#sheet-controls");
+    if (!box || !cur) return;
+    const s = now(), st = piano.state || {}, playing = loaded() && st.playing;
+    const hands = cur.perf ? cur.perf.hands : [];
+    const pct = Math.round(s.speed * 100);
+    box.innerHTML = `
+      <button class="btn primary" id="sheet-play" aria-pressed="${playing}">${playing ? "Pause" : loaded() && st.pos > 0 ? "Carry on" : "Play on the piano"}</button>
+      ${hands.length ? `<div class="sheet-group" role="group" aria-label="The piano plays">
+        <span class="sheet-label">The piano plays</span>
+        ${hands.map(h => `<button class="chip hand" data-hand="${h}" aria-pressed="${s.hands.includes(h)}">${handName(h)}</button>`).join("")}
+      </div>` : ""}
+      <div class="sheet-group" role="group" aria-label="Key">
+        <span class="sheet-label">Key</span>
+        <button class="chip step" id="key-down" aria-label="A half step lower" ${s.transpose <= -12 ? "disabled" : ""}>−</button>
+        <span class="sheet-value" id="key-value">${keyText(s.transpose)}</span>
+        <button class="chip step" id="key-up" aria-label="A half step higher" ${s.transpose >= 12 ? "disabled" : ""}>+</button>
+      </div>
+      <div class="sheet-group" role="group" aria-label="Speed">
+        <span class="sheet-label">Speed</span>
+        <button class="chip step" id="speed-down" aria-label="Slower" ${pct <= 25 ? "disabled" : ""}>−</button>
+        <span class="sheet-value" id="speed-value">${pct === 100 ? "As written" : pct + "%"}</span>
+        <button class="chip step" id="speed-up" aria-label="Faster" ${pct >= 200 ? "disabled" : ""}>+</button>
+      </div>
+      <label class="sheet-group sheet-follow"><input type="checkbox" id="sheet-follow" ${cur.follow ? "checked" : ""}> Turn the pages</label>`;
+    $("#sheet-play").onclick = () => {
+      if (loaded()) return api("toggle");
+      const w = cur.want, args = { ids: [cur.id] };
+      if (w.transpose) args.transpose = w.transpose;
+      if (w.speed !== 1) args.speed = w.speed;
+      if (hands.length && w.hands.length !== hands.length) args.hands = w.hands;
+      play(args);
+    };
+    box.querySelectorAll(".hand").forEach(b => (b.onclick = () => {
+      const h = +b.dataset.hand, on = now().hands;
+      const next = on.includes(h) ? on.filter(x => x !== h) : [...on, h].sort();
+      if (!next.length) return toast("The piano keeps at least one hand");
+      set({ hands: next });
+    }));
+    $("#key-down").onclick = () => set({ transpose: now().transpose - 1 });
+    $("#key-up").onclick = () => set({ transpose: now().transpose + 1 });
+    $("#speed-down").onclick = () => set({ speed: Math.max(0.25, Math.round(now().speed * 100 - 10) / 100) });
+    $("#speed-up").onclick = () => set({ speed: Math.min(2, Math.round(now().speed * 100 + 10) / 100) });
+    $("#sheet-follow").onchange = e => { cur.follow = e.target.checked; };
+  }
+
+  // A setting changed here: the piano's at once if this score is in the player, else kept for Play.
+  async function set(change) {
+    Object.assign(cur.want, change);
+    if (loaded()) {
+      const st = piano.state;
+      if ("transpose" in change && await api("transpose", { semitones: change.transpose })) st.transpose = change.transpose;
+      if ("speed" in change && await api("speed", { x: change.speed })) st.speed = change.speed;
+      if ("hands" in change && await api("hands", { play: change.hands })) st.playing_hands = change.hands;
+    }
+    if (!cur) return;
+    controls();
+    if ("transpose" in change) await draw();
+    if ("hands" in change) shade();
+  }
+
+  // Engrave the score in the key now chosen, as one tall page the width of the desk.
+  async function draw() {
+    const paper = $("#sheet-paper");
+    if (!paper || !cur) return;
+    const mine = cur, key = now().transpose, width = Math.max(320, paper.clientWidth - 32);
+    if (cur.drawn && cur.drawn.key === key && cur.drawn.width === width) return;
+    let v;
+    try { v = await engraver(); } catch { paper.innerHTML = `<p class="sheet-wait">The score can't be drawn in this browser.</p>`; return; }
+    if (cur !== mine) return;
+    const scale = width < 700 ? 34 : 42;
+    v.setOptions({ scale, pageWidth: Math.round((width * 100) / scale), pageHeight: 60000, adjustPageHeight: true,
+                   breaks: "auto", header: "none", footer: "none", transpose: key ? String(key) : "",
+                   svgViewBox: true, svgAdditionalAttribute: ["measure@n", "staff@n"] });
+    if (!v.loadData(cur.data.musicxml)) { paper.innerHTML = `<p class="sheet-wait">This score can't be drawn.</p>`; return; }
+    const pages = v.getPageCount();
+    let svg = "";
+    for (let p = 1; p <= pages; p++) svg += `<div class="sheet-page">${v.renderToSVG(p)}</div>`;
+    paper.innerHTML = svg + `<div id="sheet-bar" class="sheet-bar" hidden></div>`;
+    cur.drawn = { key, width };
+    // the printed bars by their number, in the order they are printed (a repeat plays one twice)
+    cur.printed = new Map();
+    paper.querySelectorAll("g.measure").forEach(m => { const n = m.dataset.n; if (n != null && !cur.printed.has(n)) cur.printed.set(n, m); });
+    // a click anywhere in a bar goes there (the bar's own shapes are mostly empty space, so the
+    // paper takes the click and finds the bar under it)
+    paper.onclick = e => {
+      for (const m of paper.querySelectorAll("g.measure")) {
+        const r = m.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) return seekTo(m.dataset.n);
+      }
+    };
+    cur.els.clear(); cur.lit.clear(); cur.bar = -1;
+    shade();
+  }
+
+  // The hand the piano leaves out is drawn lighter: those notes are the player's own.
+  function shade() {
+    const paper = $("#sheet-paper");
+    if (!paper || !cur || !cur.perf) return;
+    const on = now().hands, all = cur.perf.hands;
+    paper.querySelectorAll("g.staff").forEach(s => s.classList.toggle("yours", all.length > 0 && all.includes(+s.dataset.n) && !on.includes(+s.dataset.n)));
+  }
+
+  function seekTo(n) {
+    if (!cur || !cur.perf || !loaded()) return;
+    const i = cur.perf.measures.findIndex(m => String(m) === String(n));
+    if (i >= 0) api("seek", { t: cur.perf.barsMs[i] / 1000 + 0.001 });
+  }
+
+  const el = id => {
+    if (!cur.els.has(id)) cur.els.set(id, document.getElementById(id));
+    return cur.els.get(id);
+  };
+
+  // Every frame: which bar the piano is in, and which printed notes are sounding.
+  function frame() {
+    raf = requestAnimationFrame(frame);
+    const paper = $("#sheet-paper");
+    if (!paper) { cancelAnimationFrame(raf); cur = null; return; }
+    if (!cur || !cur.perf || !cur.drawn) return;
+    const bar = $("#sheet-bar");
+    if (!loaded()) {
+      if (cur.lit.size || cur.bar !== -1) { cur.lit.forEach(id => el(id) && el(id).classList.remove("sounding")); cur.lit.clear(); cur.bar = -1; bar.hidden = true; paper.dataset.bar = ""; }
+      return;
+    }
+    const ms = position() * 1000, perf = cur.perf, bars = perf.barsMs;
+    // the bar: the last bar line at or before now
+    let lo = 0, hi = bars.length - 2;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; bars[mid] <= ms ? (lo = mid) : (hi = mid - 1); }
+    const g = cur.printed.get(String(perf.measures[lo]));
+    if (g) {
+      const r = g.getBoundingClientRect(), p = paper.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (ms - bars[lo]) / Math.max(1, bars[lo + 1] - bars[lo])));
+      bar.hidden = false;
+      bar.style.cssText = `left:${r.left - p.left}px;top:${r.top - p.top - 6}px;width:${r.width}px;height:${r.height + 12}px;--at:${(frac * 100).toFixed(1)}%`;
+      if (lo !== cur.bar) {
+        cur.bar = lo;
+        paper.dataset.bar = String(perf.measures[lo]);
+        if (cur.follow && piano.state.playing && (r.top < 90 || r.bottom > window.innerHeight - 170)) {
+          window.scrollTo({ top: window.scrollY + r.top - window.innerHeight * 0.28, behavior: "smooth" });
+        }
+      }
+    }
+    // the notes: every performed note whose time holds now, by its printed note (and the notes tied on)
+    const notes = perf.notes, sounding = new Set();
+    lo = 0; hi = notes.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; notes[mid][0] <= ms ? (lo = mid + 1) : (hi = mid); }
+    for (let i = lo - 1; i >= 0 && i > lo - 400; i--) {
+      const n = notes[i];
+      if (n[1] <= ms || !n[5]) continue;
+      sounding.add(n[5]);
+      if (n[6]) n[6].forEach(t => sounding.add(t));
+    }
+    for (const id of cur.lit) if (!sounding.has(id)) { const e = el(id); if (e) e.classList.remove("sounding"); cur.lit.delete(id); }
+    for (const id of sounding) if (!cur.lit.has(id)) { const e = el(id); if (e) e.classList.add("sounding"); cur.lit.add(id); }
+  }
+
+  let was = "";
+  function onState() {                       // from app.js, at every push from the piano
+    if (!cur || !$("#sheet-controls")) return;
+    const st = piano.state || {};
+    const sig = [loaded(), st.playing, st.transpose, st.speed, (st.playing_hands || []).join(""), st.pos > 0].join("|");
+    if (sig === was) return;
+    was = sig;
+    controls();
+    draw().then(shade);
+  }
+
+  let resizing;
+  window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => cur && draw(), 250); });
+
+  return { open, onState };
+})();
+
+function score(id) { sheet.open(id); }
+
 // --- routing ----------------------------------------------------------------------------------
 function route() {
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   const [page, arg] = path.split("/").map(decodeURIComponent);
   document.querySelectorAll(".nav a").forEach(a => a.toggleAttribute("aria-current", a.getAttribute("href") === `#/${page}`));
   if (page !== "search") $("#q").value = "";
-  const pages = { "": home, composers, composer, pianists, pianist, collection, favourites, scores,
+  const pages = { "": home, composers, composer, pianists, pianist, collection, favourites, scores, score,
                   search: () => search(new URLSearchParams(query).get("q") || "") };
   (pages[page] || notFound)(arg);
   if (page !== "search") window.scrollTo(0, 0);

@@ -21,6 +21,28 @@ from .calibration import LEAD, file_loudness
 from .smf import Event
 
 TICK = 0.05                    # longest the worker sleeps between looks at the clock
+LOW, HIGH = 21, 108            # the piano's keys, A0 to C8
+SPEEDS = (0.25, 2.0)           # as slow and as fast as a piece is played
+TRANSPOSE = 12                 # half steps either way
+
+
+def shape(events: list, transpose: int = 0, speed: float = 1.0) -> list:
+    """The piece moved to another key and another speed: every note `transpose` half steps up (a note
+    pushed off the keyboard comes back an octave, staying in the key), every time divided by
+    `speed`. The pedals move in time only. Unchanged events are passed through as they are."""
+    if not transpose and speed == 1.0:
+        return events
+    out = []
+    for e in events:
+        a = e.a
+        if e.kind != "cc" and transpose:
+            a += transpose
+            while a > HIGH:
+                a -= 12
+            while a < LOW:
+                a += 12
+        out.append(e._replace(time=e.time / speed, a=a))
+    return out
 
 
 def scale_velocity(velocity: int, volume: int) -> int:
@@ -70,7 +92,9 @@ class Player:
         self.lock = threading.RLock()
         self.cond = threading.Condition(self.lock)
         self.events: list[Event] = []
-        self.duration = 0.0
+        self.duration = 0.0                 # of the piece as written; playing it takes _span
+        self.transpose = 0                  # half steps
+        self.speed = 1.0                    # 1 = as written
         self.title = ""
         self.volume = 8
         self.fit = True                     # fit the file's velocities to the piano (not takes)
@@ -98,15 +122,51 @@ class Player:
             self.cond.notify_all()
 
     def _render(self) -> list:
+        events = shape(self.events, self.transpose, self.speed)
         if self.cal is None:
-            return self.events
-        return self.cal.render(self.events, file_loudness(self.events, self.volume, self.fit))
+            return events
+        return self.cal.render(events, file_loudness(events, self.volume, self.fit))
+
+    @property
+    def _span(self) -> float:
+        """How long the piece takes at this speed. The worker's clock runs in this, played, time;
+        position, duration and seek speak of the piece as written, so a bar is where it always was."""
+        return self.duration / self.speed
+
+    def _played(self) -> float:
+        return max(0.0, min(self._span, self.clock() - self._started)) if self.playing else self._pos
 
     def position(self) -> float:
         with self.lock:
+            return self._played() * self.speed
+
+    def reshape(self, transpose: int | None = None, speed: float | None = None,
+                events: list | None = None) -> None:
+        """Another key, another speed, or other notes of the same piece (a hand left out), from
+        where the piece now is: it carries on playing, or stays paused, at the same bar."""
+        if transpose is not None and not -TRANSPOSE <= transpose <= TRANSPOSE:
+            raise ValueError(f"transpose is from -{TRANSPOSE} to {TRANSPOSE} half steps")
+        if speed is not None and not SPEEDS[0] <= speed <= SPEEDS[1]:
+            raise ValueError(f"speed is from {SPEEDS[0]} to {SPEEDS[1]}")
+        with self.lock:
+            at = self._played() * self.speed
+            if transpose is not None:
+                self.transpose = int(transpose)
+            if speed is not None:
+                self.speed = float(speed)
+            if events is not None:
+                self.events = events
+            if not self.events:
+                return
+            self._silence()
+            now = at / self.speed
+            self._cursor = Cursor(self._render())
+            self._cursor.seek(now, self._lead)
+            self._pos = now
             if self.playing:
-                return max(0.0, min(self.duration, self.clock() - self._started))
-            return self._pos
+                self._started = self.clock() - now + self._lead
+            self._gen += 1
+            self.cond.notify_all()
 
     def set_volume(self, volume: int) -> None:
         if not 1 <= volume <= 11:
@@ -130,7 +190,7 @@ class Player:
         with self.lock:
             if self.playing or not self.events:
                 return
-            if self._pos >= self.duration:
+            if self._pos >= self._span:
                 self._pos = 0.0
                 self._cursor.seek(0.0)
             if self._lead:
@@ -143,7 +203,7 @@ class Player:
         with self.lock:
             if not self.playing:
                 return
-            self._pos = max(0.0, min(self.duration, self.clock() - self._started))
+            self._pos = self._played()
             self.playing = False
             self._silence()
             self.cond.notify_all()
@@ -159,7 +219,7 @@ class Player:
 
     def seek(self, t: float) -> None:
         with self.lock:
-            t = max(0.0, min(self.duration, t))
+            t = max(0.0, min(self.duration, t)) / self.speed
             self._silence()
             self._pos = t
             self._cursor.seek(t, self._lead)
@@ -195,12 +255,12 @@ class Player:
                 nxt = self._cursor.next_time()
                 for e in due:
                     self._send(e)
-                if nxt is None and elapsed >= self.duration:
+                if nxt is None and elapsed >= self._span:
                     self.playing = False
-                    self._pos = self.duration
+                    self._pos = self._span
                     ended = self.on_ended
                 else:
-                    wait = min(TICK, max(0.0, (nxt if nxt is not None else self.duration) - elapsed))
+                    wait = min(TICK, max(0.0, (nxt if nxt is not None else self._span) - elapsed))
                     self.cond.wait(wait if wait > 0 else 0.001)
                     continue
             # The piece is over; tell the daemon outside the lock (it will likely load the next).

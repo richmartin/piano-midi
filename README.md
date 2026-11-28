@@ -24,6 +24,7 @@ Modelled on [hotpi](https://github.com/richmartin/hotpi); its
 ```bash
 pip install -r pianod/requirements.txt     # mido, pyserial, pytest (laptop only; the Pi uses apt)
 python3 -m pytest pianod/tests badge/tests
+cd web-test && npm install && npm test     # the web player in a real browser, against a real pianod
 ```
 
 The whole system minus the piano runs on a laptop: `PIANO_DATA=/tmp/piano PIANO_SOCK=/tmp/piano.sock

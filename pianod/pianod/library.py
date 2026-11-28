@@ -72,7 +72,8 @@ class Library:
         extra = {}
         for r in (self.scores() if self.scores else []):
             extra[r["id"]] = {"score": True, "source": r.get("source"), "page": r.get("page"),
-                              "licence": r.get("licence"), "detail": r.get("detail")}
+                              "licence": r.get("licence"), "detail": r.get("detail"),
+                              "sheet": bool(r.get("sheet")), "hands": r.get("hands") or []}
             data.setdefault("composers", []).append({"name": r["composer"], "works": [{
                 "id": r["id"], "title": r["title"], "url": f"/scores/{r['id']}.mid",
                 "duration": r.get("duration")}]})
