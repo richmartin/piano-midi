@@ -1,3 +1,4 @@
+from pianod import midiio
 from pianod.midiio import CollectOut, EchoGate
 
 
@@ -60,3 +61,21 @@ def test_the_panels_own_usb_midi_port_is_never_taken_for_the_piano(monkeypatch):
     midiio.open_ports()
     assert ("out", "UM-ONE:UM-ONE MIDI 1 24:0") in opened
     assert not any("PyBadge" in n for _, n in opened)
+
+
+def test_a_pedal_is_sent_fully_down_or_up_whatever_value_the_music_gave():
+    """Zeus writes the sustain pedal as 110; this piano moves it only at 127 (measured)."""
+    sent = []
+
+    class Port:
+        def send(self, m):
+            sent.append((m.type, getattr(m, "control", None), getattr(m, "value", None)))
+
+    out = midiio.MidiOut(Port())
+    for v in (110, 0, 64, 63, 127):
+        out.cc(64, v)
+    assert [s[2] for s in sent] == [127, 0, 127, 0, 127]
+    assert out.sustain
+    out.cc(67, 90)                       # the soft pedal the same
+    out.cc(7, 90)                        # anything that is not a pedal is sent as it is
+    assert sent[-2:] == [("control_change", 67, 127), ("control_change", 7, 90)]

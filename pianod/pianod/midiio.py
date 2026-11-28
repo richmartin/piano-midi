@@ -13,6 +13,9 @@ import time
 
 LOG = logging.getLogger("pianod")
 
+PEDALS = (64, 66, 67)          # sustain, sostenuto, soft
+
+
 class MidiOut:
     """Notes and pedals out to the piano. Thread-safe; tracks what is sounding for panic()."""
 
@@ -55,6 +58,12 @@ class MidiOut:
 
     def cc(self, control: int, value: int) -> None:
         import mido
+        if control in PEDALS:
+            # This piano's pedals are down or up, and down only at the full value: measured on the
+            # sustain pedal 2026-11-28 (sent 127: it moved and reported 127; sent 110, 100, 80 or
+            # 64: nothing moved). Music says "down" with whatever value its player chose (Zeus
+            # writes 110), so anything from half way is sent as fully down, the rest as up.
+            value = 127 if value >= 64 else 0
         if control == 64:
             self.sustain = value >= 64
         self.dirty = True
