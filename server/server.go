@@ -1,11 +1,13 @@
 package main
 
 import (
+	"log"
 	"net/http"
 	"sort"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"trellis"
 
 	"piano/internal/hub"
 	"piano/internal/library"
@@ -64,6 +66,10 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/api/{cmd}", s.handleCommand)
 }
 
+// changes is the commands that change what is kept (the ones worth a line in the log).
+var changes = map[string]bool{"score_import": true, "score_upload": true, "score_add": true, "score_remove": true,
+	"score_reimport": true, "score_refresh": true, "score_retry": true, "score_bar_write": true, "shelf_refresh": true}
+
 // handleCommand runs POST /api/<name>. pianod's token is good for the device paths only.
 func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 	if userID(r) == deviceUser {
@@ -86,6 +92,17 @@ func (s *Server) handleCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply, err := run(r)
+	if changes[name] { // who changed what, and whether it worked: a score that has gone should not be a mystery
+		outcome := "done"
+		if err != nil {
+			outcome = "refused: " + err.Error()
+		}
+		who := userID(r)
+		if u := trellis.UserFromContext(r.Context()); u != nil && u.Username != "" {
+			who = u.Username
+		}
+		log.Printf("%s by %s: %s", name, who, outcome)
+	}
 	if err != nil {
 		fail(w, err)
 		return
