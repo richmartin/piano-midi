@@ -499,3 +499,12 @@ button.status:hover, button.status[aria-expanded="true"] { border-color: var(--l
 .target-more { justify-content: flex-start; color: var(--ivory-2); border-style: dashed; }
 .target-credit { margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
 .ask-fab[hidden] { display: none; }
+
+/* a score's row keeps what you can do with it (Learn it, Open) on a phone: the general rule above
+   hides a work's last column there, which for a recording is only its length */
+@media (max-width: 640px) {
+  .work.score, .works.score-results .work { grid-template-columns: 1fr auto; align-items: center; }
+  .work.score .num { display: none; }
+  .work.score .dur { display: block; }
+  .work.score .dur .btn { padding: 9px 14px; font-size: 13px; letter-spacing: .08em; white-space: nowrap; }
+}

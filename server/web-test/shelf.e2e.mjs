@@ -64,5 +64,13 @@ test("on a phone the ways in are still there: the bookshelf is one tap from the 
   for (const name of ["Composers", "Pianists", "Favourites"]) assert.ok(await page.getByRole("link", { name, exact: true }).first().isVisible(), name);
   await link.click();
   await page.getByRole("heading", { level: 1 }).filter({ hasText: /bookshelf/i }).waitFor();
+  // and a work on a shelf can be taken from there: its button is on the row, and what is learnt can be opened
+  await page.goto(`${base}/#/shelf/romantic/schubert/lieder-and-songs`);
+  const learn = page.locator("#shelf-body .work").filter({ hasText: "Der Lindenbaum" }).getByRole("button", { name: "Learn it" });
+  await learn.waitFor();
+  assert.ok(await learn.isVisible(), "Learn it is hidden at phone width");
+  const row = await page.locator("#shelf-body .work").filter({ hasText: "Der Lindenbaum" }).boundingBox(), btn = await learn.boundingBox();
+  assert.ok(btn.x + btn.width <= 390 && btn.x >= row.x, "the button is on the screen");
+  assert.ok(await page.locator("#shelf-body .work").filter({ hasText: "Ständchen" }).getByRole("link", { name: "Open" }).isVisible());
   await page.setViewportSize({ width: 1200, height: 900 });
 });
