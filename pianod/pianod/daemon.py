@@ -164,6 +164,8 @@ class Pianod:
         st = store.read_json(f"{DATA}/state.json", {})
         if 1 <= st.get("volume", 0) <= 11:
             self.player.volume = self.live.volume = st["volume"]
+        if self.link is not None:
+            self.link.on_volume = self._save_state
 
     def _save_state(self):
         store.write_json(f"{DATA}/state.json", {"volume": self.player.volume})

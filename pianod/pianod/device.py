@@ -50,6 +50,7 @@ class Link:
         self.post = post or self._post
         self.curfew, self.wall = curfew, wall
         self.on_load = on_load          # called when the server takes the piano over (the daemon drops its own queue)
+        self.on_volume = None           # called when the server has changed the volume (the daemon keeps it)
         self.lock = threading.RLock()
         self.piece: str | None = None
         self.all: list = []             # the piece's events with their staves: [(Event, staff)]
@@ -236,6 +237,8 @@ class Link:
                 raise ValueError("volume is from 0 to 127")
             self.player.set_volume(to_own(v))
             self.volume = v
+            if self.on_volume:
+                self.on_volume()                 # kept, so the piano comes back as loud as it was left
         if "transpose" in cmd or "speed" in cmd or "hands" in cmd:
             self._loaded()
             events = None

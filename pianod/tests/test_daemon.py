@@ -621,3 +621,13 @@ def test_a_fresh_model_is_taught_from_the_notes_already_observed(d, tmp_path):
     a = __import__("pianod.adapt", fromlist=["Adapt"]).Adapt()
     d._teach_from_the_log(a)
     assert a.notes == 80 and a.late(64, 50, False, 0) == pytest.approx(10, abs=2)
+
+
+def test_a_volume_set_from_the_server_is_kept_for_the_next_start(d, tmp_path):
+    """Rich turned the piano down from his phone; an update rebooted the Pi and it came back loud."""
+    from pianod import device
+    d.link = device.Link("http://server", "t", d.player, post=lambda r: None, curfew="")
+    d.link.on_volume = d._save_state
+    d.link.handle({"n": 1, "cmd": "set", "volume": 51})
+    assert d.player.volume == 5
+    assert json.loads((tmp_path / "state.json").read_text())["volume"] == 5
