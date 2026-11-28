@@ -1041,3 +1041,26 @@ func TestHowFarAPerformanceBendsCanBeAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestAScoreCanBeAskedForWithItsDialsAlreadySet(t *testing.T) {
+	var asked [][2]*float64
+	s := New(t.TempDir(), func(path, kind string, job *pipeline.Job, workdir string) (pipeline.Result, error) {
+		asked = append(asked, [2]*float64{job.Timing, job.Dynamics})
+		return pipeline.Result{MusicXML: "<score-partwise/>", Perform: lied()}, nil
+	})
+	rec, err := s.AddUpload("lied.musicxml", []byte("<score-partwise/>"), Item{Title: "Lied", Timing: f64(0.5), Dynamics: f64(2)})
+	ok(t, err)
+	if *rec.Timing != 0.5 || *rec.Dynamics != 2 {
+		t.Fatalf("kept from the start: %v %v", rec.Timing, rec.Dynamics)
+	}
+	s.Step()
+	if *asked[0][0] != 0.5 || *asked[0][1] != 2 {
+		t.Fatal("the first performance was not asked for that way")
+	}
+	if _, err := s.AddUpload("x.musicxml", []byte("<score-partwise/>"), Item{Timing: f64(4)}); err == nil || !strings.Contains(err.Error(), "from 0 to 3") {
+		t.Fatalf("out of range: %v", err)
+	}
+	if len(s.List()) != 1 {
+		t.Fatal("a refused one left something behind")
+	}
+}

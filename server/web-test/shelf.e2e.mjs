@@ -90,3 +90,23 @@ test("a PDF brought to the bookshelf says what is on its page, and the reader's 
   await row.getByText("What the reader said of its reading").click();
   await row.getByText("read twice, at 300 and 400 dpi").waitFor();
 });
+
+test("how a piece is to be played can be set before it is first performed", async () => {
+  await page.goto(`${base}/#/shelf/romantic/schubert/lieder-and-songs`);
+  await page.getByText("How Perform should play it").click();
+  await page.getByLabel(/^Timing of the first performance/).fill("0");
+  await page.getByLabel(/^Dynamics of the first performance/).fill("2.5");
+  assert.equal(await page.locator('[data-first-out="timing"]').textContent(), "as written");
+  await page.locator("#shelf-body .work").filter({ hasText: "Der Lindenbaum" }).getByRole("button", { name: "Perform" }).click();
+  const asked = await until("Zeus to be asked that way the first time", () => h.zeus.seen.filter(r => r.perform).find(r => r.perform.timing === 0 && r.perform.dynamics === 2.5));
+  assert.ok(asked);
+  const open = page.locator("#shelf-body .work").filter({ hasText: "Der Lindenbaum" }).getByRole("link", { name: "Open" });
+  await open.waitFor({ timeout: 20000 });
+  assert.equal(await page.getByText("How Perform should play it").count(), 0);                 // nothing left on this shelf to perform
+  await open.click();
+  await page.waitForSelector("#sheet-paper svg g.measure");
+  await page.getByText("How it is played").click();
+  assert.equal(await page.getByLabel(/^Timing:/).inputValue(), "0");                             // and the score's own page shows how it was played
+  assert.equal(await page.getByLabel(/^Dynamics:/).inputValue(), "2.5");
+  assert.ok(await page.getByRole("button", { name: "Play it this way" }).isDisabled());
+});

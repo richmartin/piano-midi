@@ -111,6 +111,10 @@ type Item struct {
 	// "solo-with-piano" (a voice or an instrument above a piano part), or "" (not said). Zeus's
 	// reader is told, so it can say when a part is missing from what it read.
 	Layout string `json:"layout"`
+	// Timing and Dynamics, when given, are how far the first performance is asked to bend (0 to 3;
+	// see Ask). Nil: Zeus's own choice for the music.
+	Timing   *float64 `json:"timing"`
+	Dynamics *float64 `json:"dynamics"`
 }
 
 // Handoff is what another app says of a performance it made.
@@ -507,6 +511,11 @@ func (s *Store) wakeUp() {
 }
 
 func (s *Store) add(data []byte, kind string, meta Item) (Record, error) {
+	for name, v := range map[string]*float64{"timing": meta.Timing, "dynamics": meta.Dynamics} {
+		if v != nil && !(*v >= 0 && *v <= 3) {
+			return Record{}, fmt.Errorf("%s is from 0 to 3 (0 as written, 1 the norm for this music)", name)
+		}
+	}
 	if _, known := pipeline.Layouts[meta.Layout]; meta.Layout != "" && !known {
 		return Record{}, fmt.Errorf("layout %q is not piano or solo-with-piano (leave it out when it isn't known)", meta.Layout)
 	}
@@ -537,6 +546,7 @@ func (s *Store) add(data []byte, kind string, meta Item) (Record, error) {
 		Source: source, Ref: opt(meta.Ref), Page: opt(meta.Page), Licence: opt(meta.Licence), Input: kind, State: Queued,
 		Added: s.now()}
 	rec.Layout = meta.Layout
+	rec.Timing, rec.Dynamics = dial(meta.Timing), dial(meta.Dynamics)
 	s.items[id] = rec
 	if err := s.save(); err != nil {
 		delete(s.items, id)
@@ -1139,4 +1149,13 @@ func (s *Store) Run(ctx context.Context) {
 		}
 		timer.Stop()
 	}
+}
+
+// dial is a dial's value as kept: to two places; nil stays nil.
+func dial(v *float64) *float64 {
+	if v == nil {
+		return nil
+	}
+	r := math.Round(*v*100) / 100
+	return &r
 }

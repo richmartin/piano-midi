@@ -185,7 +185,9 @@ func (s *Server) content() map[string]command {
 		},
 		"score_import": func(r *http.Request) (any, error) {
 			req, err := read[struct {
-				Item *map[string]any `json:"item"`
+				Item     *map[string]any `json:"item"`
+				Timing   *float64        `json:"timing"` // how far its first performance bends (0 to 3); left out: Zeus's choice
+				Dynamics *float64        `json:"dynamics"`
 			}](r, 1<<20)
 			if err != nil {
 				return nil, err
@@ -193,17 +195,21 @@ func (s *Server) content() map[string]command {
 			if req.Item == nil {
 				return nil, errors.New("item is required: a result of score_search or of the shelf")
 			}
-			rec, err := s.scores.AddItem(itemOf(*req.Item))
+			it := itemOf(*req.Item)
+			it.Timing, it.Dynamics = req.Timing, req.Dynamics
+			rec, err := s.scores.AddItem(it)
 			return map[string]any{"score": rec}, err
 		},
 		"score_upload": func(r *http.Request) (any, error) {
 			req, err := read[struct {
-				Name     string `json:"name"`
-				DataB64  string `json:"data_b64"`
-				Title    string `json:"title"`
-				Composer string `json:"composer"`
-				Page     string `json:"page"`
-				Layout   string `json:"layout"` // what the page holds: piano, solo-with-piano, or left out
+				Name     string   `json:"name"`
+				DataB64  string   `json:"data_b64"`
+				Title    string   `json:"title"`
+				Composer string   `json:"composer"`
+				Page     string   `json:"page"`
+				Layout   string   `json:"layout"` // what the page holds: piano, solo-with-piano, or left out
+				Timing   *float64 `json:"timing"`
+				Dynamics *float64 `json:"dynamics"`
 			}](r, 60<<20)
 			if err != nil {
 				return nil, err
@@ -215,7 +221,8 @@ func (s *Server) content() map[string]command {
 			if err != nil {
 				return nil, errors.New("data_b64 is not base64")
 			}
-			rec, err := s.scores.AddUpload(req.Name, data, scores.Item{Title: req.Title, Composer: req.Composer, Page: req.Page, Layout: req.Layout})
+			rec, err := s.scores.AddUpload(req.Name, data, scores.Item{Title: req.Title, Composer: req.Composer, Page: req.Page, Layout: req.Layout,
+				Timing: req.Timing, Dynamics: req.Dynamics})
 			return map[string]any{"score": rec}, err
 		},
 		"score_add": func(r *http.Request) (any, error) { // a performance made elsewhere (Saxy's "Keep on the piano")

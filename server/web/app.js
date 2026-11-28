@@ -612,6 +612,7 @@ async function scores() {
             </select></label>
           <button class="btn">Import</button>
         </form>
+        ${firstDials()}
       </details>
     </section>`;
   if (!piano.reachable) {
@@ -633,9 +634,10 @@ async function scores() {
     const data = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result.split(",")[1]); rd.readAsDataURL(f); });
     const r = await api("score_upload", { name: f.name, data_b64: data, title: e.target.title.value.trim() || undefined,
                                           composer: e.target.composer.value.trim() || undefined,
-                                          layout: /\.pdf$/i.test(f.name) ? e.target.layout.value || undefined : undefined });
+                                          layout: /\.pdf$/i.test(f.name) ? e.target.layout.value || undefined : undefined, ...firstAsk() });
     if (r) { toast(`“${r.score.title}” is in the queue`); e.target.reset(); refreshScores(); }
   };
+  bindFirstDials(view);
   refreshScores();
   shelfTop();
 }
@@ -669,10 +671,36 @@ function itemRow(r, i) {
     <span class="dur">${act}</span></li>`;
 }
 
+// How far a performance departs from the page (Zeus's two dials), in words.
+const dialWord = v => (v === 0 ? "as written" : v === 1 ? "as suits the music" : v < 1 ? "a little" : v <= 2 ? "more" : "much more");
+const DIALS = [["timing", "Timing", "tempo bending: rubato, breathing between phrases"], ["dynamics", "Dynamics", "loud and soft shaped along the phrase"]];
+
+// The same two dials for a score that has not been performed yet: set before Perform (or Import),
+// they are how its first performance is asked for. Left in the middle, nothing is asked and Zeus
+// chooses for the music. They stay as set while the shelves are browsed.
+const first = { timing: 1, dynamics: 1, open: false };
+const firstAsk = () => ({ ...(first.timing !== 1 ? { timing: first.timing } : {}), ...(first.dynamics !== 1 ? { dynamics: first.dynamics } : {}) });
+function firstDials() {
+  return `<details class="sheet-express first-how" ${first.open ? "open" : ""}><summary>How Perform should play it</summary>
+    <p class="sheet-express-note">How far the playing departs from the page. In the middle is what suits the music; at the left it is played as written. You can change it afterwards on the score's own page.</p>
+    ${DIALS.map(([k, name, what]) => `<label class="sheet-dial"><span>${name}</span><input type="range" data-first="${k}" min="0" max="3" step="0.25" value="${first[k]}" aria-label="${name} of the first performance: ${what}">
+      <output data-first-out="${k}">${dialWord(first[k])}</output></label>`).join("")}</details>`;
+}
+function bindFirstDials(box) {
+  const d = box.querySelector(".first-how");
+  if (!d) return;
+  d.ontoggle = () => { first.open = d.open; };
+  d.querySelectorAll("[data-first]").forEach(i => (i.oninput = () => {
+    first[i.dataset.first] = +i.value;
+    d.querySelector(`[data-first-out="${i.dataset.first}"]`).textContent = dialWord(first[i.dataset.first]);
+  }));
+}
+
 function bindItems(box, rs, again) {
+  bindFirstDials(box);
   box.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
     b.disabled = true;
-    const r = await api("score_import", { item: rs[+b.dataset.add] });
+    const r = await api("score_import", { item: rs[+b.dataset.add], ...firstAsk() });
     if (r) { toast(`“${r.score.title}” is being interpreted`); again(); }
     else b.disabled = false;
   });
@@ -700,7 +728,7 @@ async function shelf(path) {
     return;
   }
   // the works, under the set they belong to when the source says ("Schwanengesang", "Op. 10")
-  let html = "", set = null;
+  let html = r.items.some(it => it.auto && !it.have) ? firstDials() : "", set = null;
   r.items.forEach((it, i) => {
     if ((it.detail || "") !== set) { html += `${set === null ? "" : "</ol>"}${it.detail ? `<h2 class="score-h">${esc(it.detail)}</h2>` : ""}<ol class="works score-results">`; set = it.detail || ""; }
     html += itemRow({ ...it, detail: "", composer_dates: "" }, i);
@@ -818,7 +846,6 @@ const sheet = (() => {
 
   // Are the dials where the performance the page has was made? (Never asked is the same as 1: the norm.)
   const asPlayed = () => cur.dials.timing === (cur.data.timing ?? 1) && cur.dials.dynamics === (cur.data.dynamics ?? 1);
-  const dialWord = v => (v === 0 ? "as written" : v === 1 ? "as suits the music" : v < 1 ? "a little" : v <= 2 ? "more" : "much more");
 
   function keyText(n) {
     return n === 0 ? "As written" : `${Math.abs(n)} half step${Math.abs(n) === 1 ? "" : "s"} ${n > 0 ? "up" : "down"}`;
@@ -875,7 +902,7 @@ const sheet = (() => {
       ${cur.edit ? `<p class="sheet-edit-note" id="sheet-edit-note">${doubtLine()} Choose a bar on the page to retype it.</p>` : ""}
       ${cur.data.ours && cur.perf ? `<details class="sheet-express" id="sheet-express" ${cur.expressOpen ? "open" : ""}><summary>How it is played</summary>
         <p class="sheet-express-note">How far the playing departs from the page. In the middle is what suits this music; at the left it is played as written.</p>
-        ${[["timing", "Timing", "tempo bending: rubato, breathing between phrases"], ["dynamics", "Dynamics", "loud and soft shaped along the phrase"]].map(([k, name, what]) =>
+        ${DIALS.map(([k, name, what]) =>
           `<label class="sheet-dial"><span>${name}</span><input type="range" id="dial-${k}" min="0" max="3" step="0.25" value="${cur.dials[k]}" aria-label="${name}: ${what}">
              <output id="dial-${k}-out">${dialWord(cur.dials[k])}</output></label>`).join("")}
         <button class="btn" id="sheet-reperform" ${cur.performing || asPlayed() ? "disabled" : ""}>${cur.performing ? "Interpreting…" : "Play it this way"}</button>
