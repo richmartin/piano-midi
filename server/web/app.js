@@ -816,6 +816,8 @@ const sheet = (() => {
       : cur.want;
   };
 
+  // Are the dials where the performance the page has was made? (Never asked is the same as 1: the norm.)
+  const asPlayed = () => cur.dials.timing === (cur.data.timing ?? 1) && cur.dials.dynamics === (cur.data.dynamics ?? 1);
   const dialWord = v => (v === 0 ? "as written" : v === 1 ? "as suits the music" : v < 1 ? "a little" : v <= 2 ? "more" : "much more");
 
   function keyText(n) {
@@ -876,13 +878,17 @@ const sheet = (() => {
         ${[["timing", "Timing", "tempo bending: rubato, breathing between phrases"], ["dynamics", "Dynamics", "loud and soft shaped along the phrase"]].map(([k, name, what]) =>
           `<label class="sheet-dial"><span>${name}</span><input type="range" id="dial-${k}" min="0" max="3" step="0.25" value="${cur.dials[k]}" aria-label="${name}: ${what}">
              <output id="dial-${k}-out">${dialWord(cur.dials[k])}</output></label>`).join("")}
-        <button class="btn" id="sheet-reperform" ${cur.performing ? "disabled" : ""}>${cur.performing ? "Interpreting…" : "Play it this way"}</button>
+        <button class="btn" id="sheet-reperform" ${cur.performing || asPlayed() ? "disabled" : ""}>${cur.performing ? "Interpreting…" : "Play it this way"}</button>
         ${(cur.data.warnings || []).length ? `<ul class="sheet-said">${cur.data.warnings.map(w => `<li>${esc(w)}</li>`).join("")}</ul>` : ""}
       </details>` : ""}`;
     const ex = $("#sheet-express");
     if (ex) {
       ex.ontoggle = () => { cur.expressOpen = ex.open; };
-      for (const k of ["timing", "dynamics"]) $(`#dial-${k}`).oninput = e => { cur.dials[k] = +e.target.value; $(`#dial-${k}-out`).textContent = dialWord(cur.dials[k]); };
+      for (const k of ["timing", "dynamics"]) $(`#dial-${k}`).oninput = e => {
+        cur.dials[k] = +e.target.value;
+        $(`#dial-${k}-out`).textContent = dialWord(cur.dials[k]);
+        $("#sheet-reperform").disabled = cur.performing || asPlayed();      // nothing to ask for while the dials say what it already is
+      };
       $("#sheet-reperform").onclick = async () => {
         const mine = cur;
         if (!(await api("score_refresh", { id: cur.id, timing: cur.dials.timing, dynamics: cur.dials.dynamics }))) return;

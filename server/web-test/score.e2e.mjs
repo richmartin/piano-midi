@@ -125,6 +125,12 @@ test("how far the playing bends is set with two dials, and Zeus is asked to inte
   const timing = page.getByLabel(/^Timing/), dynamics = page.getByLabel(/^Dynamics/);
   assert.equal(await timing.inputValue(), "1");                       // what suits the music, until someone says otherwise
   assert.equal(await page.locator("#dial-timing-out").textContent(), "as suits the music");
+  const again = page.getByRole("button", { name: "Play it this way" });
+  assert.ok(await again.isDisabled(), "the dials are where the performance already is: nothing to ask for");
+  await timing.fill("0");
+  assert.ok(await again.isEnabled());
+  await timing.fill("1");
+  assert.ok(await again.isDisabled(), "moved back to where it was");
   await timing.fill("0");
   await dynamics.fill("2");
   assert.equal(await page.locator("#dial-timing-out").textContent(), "as written");
@@ -134,6 +140,7 @@ test("how far the playing bends is set with two dials, and Zeus is asked to inte
   await until("the page to have the new performance", async () => (await h.api("score_sheet", { id: h.score })).timing === 0);
   await page.getByRole("button", { name: "Play it this way" }).waitFor({ timeout: 20000 });
   assert.equal(await page.getByLabel(/^Timing/).inputValue(), "0");   // and the dials stay where they were put
+  assert.ok(await page.getByRole("button", { name: "Play it this way" }).isDisabled(), "it is now played that way");
   const first = h.zeus.seen.find(r => r.perform);
   assert.equal(first.perform.timing, undefined);                      // nothing is sent until asked: the norm is Zeus's
 });
