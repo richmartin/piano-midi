@@ -89,6 +89,7 @@ type Record struct {
 	Tempo        *float64    `json:"tempo,omitempty"`
 	WrittenTempo *float64    `json:"written_tempo,omitempty"`
 	Refresh      bool        `json:"refresh,omitempty"`     // waiting to be performed again
+	Again        bool        `json:"again,omitempty"`       // being performed again right now (it stays ready and playable)
 	Edited       [][2]string `json:"edited,omitempty"`      // the bars corrected by hand: [part, number]
 	Performance  any         `json:"performance,omitempty"` // a handoff's own note of how it was made
 	// Unnamed says which of the title and composer nobody gave when the score was brought ("title",
@@ -191,6 +192,8 @@ func New(dir string, convert ConvertFunc) *Store {
 			delete(s.items, id)
 		} else if r.State == Converting { // a restart part way through: try again
 			r.State = Queued
+		} else if r.Again { // likewise one that was being performed again
+			r.Again, r.Refresh = false, true
 		}
 	}
 	return s
@@ -1028,6 +1031,8 @@ func (s *Store) next() (Record, bool) {
 	}
 	if !(r.Refresh && r.State == Ready) { // one performed again stays "ready" (and playable) meanwhile
 		r.State = Converting
+	} else {
+		r.Again = true // and says it is in hand: nothing else would show that it is not finished
 	}
 	r.Refresh = false
 	if err := s.save(); err != nil {
@@ -1112,6 +1117,7 @@ func (s *Store) Step() bool {
 		r.PerformedAs, r.Revision = rec.PerformedAs, rec.Revision
 		r.Sheet, r.Hands, r.Tempo, r.WrittenTempo = rec.Sheet, rec.Hands, rec.Tempo, rec.WrittenTempo
 		s.nameFromThePage(r)
+		r.Again = false
 		done := s.now()
 		switch {
 		case err == nil:

@@ -794,7 +794,7 @@ async function refreshScores() {
     if (confirm("Remove this score from the piano?")) { await api("score_remove", { id: b.dataset.rm }); refreshScores(); }
   });
   markPlaying();
-  if (ss.some(s => s.state === "queued" || s.state === "converting" || s.refresh)) scoresTimer = setTimeout(refreshScores, 5000);
+  if (ss.some(s => s.state === "queued" || s.state === "converting" || s.refresh || s.again)) scoresTimer = setTimeout(refreshScores, 5000);
 }
 
 const linkify = t => esc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);

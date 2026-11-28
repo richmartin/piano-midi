@@ -372,12 +372,41 @@ func TestAReperformedScoreIsFetchedAgainAndStaysPlayableMeanwhile(t *testing.T) 
 	if !found || rec.ID != sid || only(t, s).State != "ready" || only(t, s).Refresh { // still playable while it is performed
 		t.Fatalf("taken as %+v", rec)
 	}
+	// ... and it says it is in hand: with neither "refresh" nor a state that is not ready, whoever
+	// waits for it (the page's list, a deploy) would take the old performance for the new one
+	if !only(t, s).Again {
+		t.Fatal("a score being performed again doesn't say so")
+	}
 	s.mu.Lock()
 	s.items[sid].Refresh = true
 	s.mu.Unlock()
 	s.Step()
-	if *only(t, s).Duration != 2.0 || s.Step() {
+	if *only(t, s).Duration != 2.0 || only(t, s).Again || s.Step() {
 		t.Fatal("the second performance isn't in")
+	}
+}
+
+func TestAScoreBeingPerformedAgainWhenTheServerStoppedIsPerformedAgain(t *testing.T) {
+	n := 0
+	convert := func(string, string, *pipeline.Job, string) (pipeline.Result, error) {
+		n++
+		return pipeline.Result{MusicXML: "<score-partwise/>", Perform: perform(float64(n))}, nil
+	}
+	s, dir := store(t, convert)
+	sid := upload(t, s, "a.pdf", "%PDF", Item{}).ID
+	s.Step()
+	_, err := s.Refresh(sid, Ask{})
+	ok(t, err)
+	if _, found := s.next(); !found { // taken in hand, and then the server stops
+		t.Fatal("not taken")
+	}
+	again := New(dir, convert)
+	if r := only(t, again); r.Again || !r.Refresh || r.State != "ready" {
+		t.Fatalf("after a restart it is %+v", r)
+	}
+	again.Step()
+	if r := only(t, again); *r.Duration != 2.0 || r.Again || r.Refresh {
+		t.Fatalf("not performed again after the restart: %+v", r)
 	}
 }
 
