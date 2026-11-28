@@ -3,7 +3,9 @@
 # One implementation, Saxy's (the saxy2 repo: backend/barpencil, backend/cmd/barpencil); the commit is pinned in
 # .barpencil-version. Pure Go, standard library only.
 #
-#   image/build-barpencil.sh [arch]     arch: arm64 (the Pi, default) | arm | amd64 | native
+#   image/build-barpencil.sh [arch]     arch: arm64 (the Pi, default) | arm | amd64 | native | server
+#                                       (server: linux/amd64 into server/bin/barpencil, for the piano
+#                                       server's image; server/deploy.sh runs this)
 #
 # Writes pianod/bin/barpencil for that arch (not in git; update-pi.sh ships pianod/ whole), always a
 # native one at image/cache/barpencil-native for the contract test (pianod/tests/test_barpencil_real.py),
@@ -24,10 +26,12 @@ cd "$SRC/backend"
 export CGO_ENABLED=0 GOFLAGS=-mod=mod
 go build -trimpath -o "$REPO/image/cache/barpencil-native" ./cmd/barpencil
 case "$ARCH" in
+  server) mkdir -p "$REPO/server/bin"
+          GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$REPO/server/bin/barpencil" ./cmd/barpencil ;;
   native) cp "$REPO/image/cache/barpencil-native" "$REPO/pianod/bin/barpencil" ;;
   arm)    GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags="-s -w" -o "$REPO/pianod/bin/barpencil" ./cmd/barpencil ;;
   arm64|amd64) GOOS=linux GOARCH=$ARCH go build -trimpath -ldflags="-s -w" -o "$REPO/pianod/bin/barpencil" ./cmd/barpencil ;;
-  *) echo "arch is arm64, arm, amd64 or native" >&2; exit 1 ;;
+  *) echo "arch is arm64, arm, amd64, native or server" >&2; exit 1 ;;
 esac
-cp "$SRC/backend/barpencil/testdata/beats.json" "$REPO/web-test/beats.json"
-echo "barpencil $PIN: pianod/bin/barpencil ($ARCH), image/cache/barpencil-native"
+cp "$SRC/backend/barpencil/testdata/beats.json" "$REPO/server/web-test/beats.json"
+echo "barpencil $PIN ($ARCH); native: image/cache/barpencil-native"

@@ -271,3 +271,20 @@ func TestSubscribersHearEveryChange(t *testing.T) {
 		t.Fatalf("a device's own facts and refusals reach the page: %+v", st)
 	}
 }
+
+func TestABrowserThatHasGoneIsForgottenOnceNobodyWatchesIt(t *testing.T) {
+	f := newHub(t)
+	done := f.connect("tab-1", "speakers", "anna")
+	_, cancel, err := f.Subscribe("tab-1", "anna")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if st, err := f.StateOf("tab-1", "anna"); err != nil || st.Ready {
+		t.Fatalf("while its page still watches it is there, and off: %+v %v", st, err)
+	}
+	cancel()
+	if _, err := f.StateOf("tab-1", "anna"); err == nil {
+		t.Fatal("still known after everyone left")
+	}
+}

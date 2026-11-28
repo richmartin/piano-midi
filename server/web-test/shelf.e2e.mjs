@@ -1,36 +1,11 @@
 // The bookshelf, through the UI: browse period > composer > shelf, take a song onto the piano, and open it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { start, until } from "./harness.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const port = 19000 + Math.floor(Math.random() * 1000);
-const base = `http://127.0.0.1:${port}`;
-const python = process.env.PYTHON || join(here, "..", ".venv", "bin", "python");
-let pianod, browser, page, data;
-
-before(async () => {
-  data = mkdtempSync(join(tmpdir(), "piano-e2e-"));
-  pianod = spawn(python, [join(here, "harness.py"), String(port), data], { stdio: ["ignore", "pipe", "inherit"] });
-  await new Promise((resolve, reject) => {
-    pianod.stdout.on("data", b => String(b).includes("ready") && resolve());
-    pianod.on("exit", c => reject(new Error(`pianod harness exited ${c}`)));
-  });
-  browser = await chromium.launch();
-  page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
-  page.on("pageerror", e => { throw e; });
-});
-
-after(async () => {
-  await browser?.close();
-  pianod?.kill();
-  rmSync(data, { recursive: true, force: true });
-});
+let h, page, base;
+before(async () => { h = await start({ score: false }); page = h.page; base = h.base; });
+after(async () => { await h?.stop(); });
 
 test("the bookshelf opens on the periods that have something in them", async () => {
   await page.goto(`${base}/`);

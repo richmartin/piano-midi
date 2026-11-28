@@ -43,11 +43,16 @@ const dates = (b, d) => (b && d ? `${b}–${d}` : b ? `b. ${b}` : "");
 const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const totalTime = ws => { const s = ws.reduce((a, w) => a + (w.duration || 0), 0); const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 
-// --- pianod ---------------------------------------------------------------------------------
+// --- the server, and where the music comes out -------------------------------------------------
+// Everything is asked of the piano server. What plays the music is a target: the grand (through
+// pianod, when it is on), this device's own sound, or a MIDI instrument plugged into it. The server
+// keeps the queue for whichever is chosen; piano.state is that target's state.
 const piano = { reachable: false, state: null, at: 0, favourites: new Set() };
+const TRANSPORT = new Set(["play", "toggle", "pause", "resume", "stop", "next", "prev", "seek", "volume", "transpose", "speed", "hands"]);
 
 async function api(cmd, args = {}) {
   let r;
+  if (TRANSPORT.has(cmd)) { args = { ...args, target: targets.id() }; targets.arm(); }
   try {
     const res = await fetch(`api/${cmd}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) });
     r = await res.json();
@@ -69,11 +74,17 @@ async function ask(cmd, args = {}) {
   }
 }
 
+let stream = null;
 function connect() {
+  if (stream) stream.stop();
   setStatus("connecting");
-  const es = new EventSource("api/events");
-  let alive = null;
-  const dead = () => { es.close(); clearTimeout(alive); piano.reachable = false; setStatus("offline"); setTimeout(connect, 3000); };
+  const es = new EventSource(`api/events?target=${encodeURIComponent(targets.id())}`);
+  let alive = null, retry = null, stopped = false;
+  const dead = () => {
+    if (stopped) return;
+    es.close(); clearTimeout(alive); piano.reachable = false; setStatus("offline");
+    retry = setTimeout(connect, 3000);
+  };
   const watch = () => { clearTimeout(alive); alive = setTimeout(dead, 40000); };   // heartbeats every 15 s
   es.onmessage = e => {
     watch();
@@ -83,29 +94,35 @@ function connect() {
   };
   es.onopen = watch;
   es.onerror = dead;
+  stream = { stop() { stopped = true; es.close(); clearTimeout(alive); clearTimeout(retry); } };
 }
 
 function setStatus(kind) {
-  const el = $("#status");
+  const el = $("#target");
   const st = piano.state;
-  let label = "Connecting", title = "Looking for the piano…";
-  if (kind === "offline") { label = "Not connected"; title = "The Pi isn't answering. Is it switched on?"; }
+  let label = "Connecting", title = "Looking for the piano server…";
+  if (kind === "offline") { label = "Not connected"; title = "The piano server isn't answering."; }
   if (kind === "connected") {
-    if (st && !st.midi_out) { kind = "offline"; label = "Not connected"; title = "The Pi is on, but the piano's MIDI cable isn't connected"; }
-    else { label = "Connected"; title = `The piano is ready · ${st ? st.works : ""} pieces`; }
+    label = targets.label();
+    if (st && !st.ready) { kind = "off"; title = `${st.name || "It"} is off. Choose where to play.`; }
+    else title = "Ready. Choose where to play.";
   }
   el.dataset.state = kind;
+  el.dataset.id = targets.id();
   el.title = title;
   $(".label", el).textContent = label;
   document.body.classList.toggle("offline", kind !== "connected");
 }
 
+let lastError = "";
 function onState(st) {
   const first = !piano.reachable;
   piano.reachable = true;
   piano.state = st;
   piano.at = performance.now();
   setStatus("connected");
+  if (st.error && st.error !== lastError) toast(st.error, true);        // the device refused something (the curfew, say)
+  lastError = st.error || "";
   renderPlayer();
   markPlaying();
   chat.mark();
@@ -127,8 +144,115 @@ async function loadFavourites() {
 }
 
 async function play(args) {
-  if (await api("play", args)) toast("Playing on the piano");
+  if (await api("play", args)) toast(`Playing on ${targets.where()}`);
 }
+
+// --- targets: where the music comes out ---------------------------------------------------------
+// The grand is first and the default. "This device" is a sampled piano in the page; a MIDI
+// instrument is whatever the browser can see plugged in. The last two make this page itself a
+// device of the server (device.js), so the queue, the key, the speed and the hands work the same.
+const targets = (() => {
+  const tab = (() => {                        // this tab's own id among the server's devices
+    let t = sessionStorage.getItem("piano-tab");
+    if (!t) { t = "tab-" + Math.random().toString(36).slice(2, 10); sessionStorage.setItem("piano-tab", t); }
+    return t;
+  })();
+  const GRAND = { key: "grand", id: "grand", kind: "grand", name: "The grand piano" };
+  let grandReady = false, midi = [], current = GRAND, local = null, dev = null;
+
+  const id = () => current.id;
+  const label = () => current.kind === "grand" ? (piano.state && !piano.state.ready ? "Grand piano · off" : "Grand piano") : current.name;
+  const where = () => current.kind === "grand" ? "the piano" : current.kind === "speakers" ? "this device" : current.name;
+  const options = () => [
+    { ...GRAND, note: grandReady ? "Ready" : "Off" },
+    { key: "speakers", kind: "speakers", name: "This device", note: "Its own speakers" },
+    ...midi.map(m => ({ key: "midi:" + m.name, kind: "midi", name: m.name, note: "MIDI instrument", port: m.port })),
+  ];
+
+  async function refresh() {
+    try {
+      const r = await (await fetch("api/targets")).json();
+      grandReady = !!(r.targets || []).find(t => t.id === "grand" && t.ready);
+    } catch { /* the status pill already says the server isn't answering */ }
+  }
+
+  // The audio must be started from a tap (browsers insist); every transport command passes through here.
+  function arm() { if (local && local.output.ready) local.output.ready().catch(() => {}); }
+
+  function dropLocal() {
+    if (!local) return;
+    local.link.close();
+    local = null;
+  }
+
+  async function choose(opt) {
+    if (opt.key === current.key) return;
+    if (opt.kind === "grand") { dropLocal(); current = GRAND; }
+    else {
+      dev = dev || await import("./device.js");
+      dropLocal();
+      const output = opt.kind === "speakers" ? new dev.SynthOutput({}) : new dev.MidiOutput(opt.port);
+      // what this device strikes lights the keys at the foot of the page, as the grand's own keys do
+      const send = output.send.bind(output);
+      output.send = (kind, a, b, when) => {
+        if (kind === "on" || kind === "off") {
+          setTimeout(() => keys.press(kind === "on" ? [a] : [], kind === "off" ? [a] : []), Math.max(0, (when - performance.now() / 1000) * 1000));
+          if (kind === "on") { (window.__pianoPlayed = window.__pianoPlayed || []).push(a); if (window.__pianoPlayed.length > 500) window.__pianoPlayed.shift(); }
+        }
+        return send(kind, a, b, when);
+      };
+      const transport = new dev.Transport({ output });
+      const devId = `${tab}-${opt.kind}${opt.kind === "midi" ? "-" + fold(opt.name).replace(/[^a-z0-9]+/g, "-").slice(0, 30) : ""}`;
+      const link = new dev.DeviceLink({ id: devId, kind: opt.kind, name: opt.name, transport });
+      local = { link, transport, output };
+      const up = new Promise(resolve => { link.onstate = () => resolve(); setTimeout(resolve, 4000); });
+      link.connect();
+      arm();
+      if (opt.kind === "speakers") output.ready().catch(() => toast("This device's piano sound didn't load", true));
+      await up;                                // the server knows the device once it has answered its hello
+      link.onstate = () => {};
+      current = { key: opt.key, id: devId, kind: opt.kind, name: opt.name };
+    }
+    try { localStorage.setItem("piano-target", current.key); } catch { /* private mode */ }
+    piano.state = null;
+    connect();
+    renderPlayer();
+  }
+
+  async function lookForMidi() {
+    dev = dev || await import("./device.js");
+    midi = await dev.listMidiOutputs();
+    if (!midi.length) toast("No MIDI instrument found. Plug one in and look again.");
+  }
+
+  async function menu() {
+    const old = $("#target-menu");
+    if (old) return old.remove();
+    await refresh();
+    const box = document.createElement("div");
+    box.id = "target-menu"; box.className = "target-menu"; box.setAttribute("role", "menu"); box.setAttribute("aria-label", "Play on");
+    const draw = () => {
+      box.innerHTML = `<p class="eyebrow">Play on</p>` + options().map((o, i) =>
+        `<button role="menuitemradio" aria-checked="${o.key === current.key}" data-i="${i}" class="target-opt" data-kind="${o.kind}">
+           <span class="target-name">${esc(o.name)}</span><span class="target-note" data-ready="${o.kind !== "grand" || grandReady}">${esc(o.note)}</span></button>`).join("") +
+        (navigator.requestMIDIAccess ? `<button class="target-opt target-more" id="target-midi">Look for a MIDI instrument…</button>` : "") +
+        `<p class="target-credit">This device's piano: Salamander Grand Piano by Alexander Holm (CC BY 3.0)</p>`;
+      box.querySelectorAll("[data-i]").forEach(b => (b.onclick = async () => { const o = options()[+b.dataset.i]; box.remove(); await choose(o); }));
+      const m = $("#target-midi", box);
+      if (m) m.onclick = async () => { await lookForMidi(); draw(); };
+    };
+    draw();
+    document.body.append(box);
+    const shut = () => { box.remove(); document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc_); };
+    const away = e => { if (!box.contains(e.target) && !$("#target").contains(e.target)) shut(); };
+    const esc_ = e => { if (e.key === "Escape") shut(); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc_);
+  }
+
+  return { id, label, where, arm, menu, choose, options, refresh };
+})();
+$("#target").onclick = () => targets.menu();
 
 async function star(id, btn) {
   const r = await api("fav", { id });
@@ -157,13 +281,14 @@ function renderPlayer() {
   $(".np-title").textContent = has ? [st.title, st.movement].filter(Boolean).join(" · ") : "Nothing playing";
   const sub = has
     ? [st.composer, st.performer ? `played by ${st.performer}` : null, st.roll, st.count > 1 ? `${st.index + 1} of ${st.count}` : null].filter(Boolean).join(" · ")
-    : piano.reachable ? "Choose something, or let the piano surprise you" : "The piano isn't connected";
+    : !piano.reachable ? "The piano server isn't connected"
+    : st.ready === false ? `${st.name || "It"} is off — choose where to play, top right` : "Choose something, or let the piano surprise you";
   $(".np-sub").textContent = sub;
   $("#np").onclick = () => { if (w) location.hash = `#/composer/${w.composer.slug}`; };
   $("#toggle").setAttribute("aria-label", st.playing ? "Pause" : "Play");
   for (const id of ["prev", "next"]) $("#" + id).disabled = !(st.count > 1);
   $("#stop").disabled = !has;
-  if (document.activeElement !== $("#vol")) $("#vol").value = st.volume || 8;
+  if (document.activeElement !== $("#vol")) $("#vol").value = st.volume ?? 100;
   $("#len").textContent = mmss(st.len);
   tick();
 }

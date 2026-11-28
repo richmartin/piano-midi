@@ -22,9 +22,9 @@
     <a href="#/favourites">Favourites</a>
     <a href="#/scores">Bookshelf</a>
   </nav>
-  <div id="status" class="status" data-state="connecting" title="Looking for the piano…">
+  <button id="target" class="status" data-state="connecting" title="Looking for the piano server…" aria-haspopup="menu">
     <span class="dot"></span><span class="label">Connecting</span>
-  </div>
+  </button>
 </header>
 
 <main id="view" tabindex="-1"></main>
@@ -49,7 +49,7 @@
     </div>
     <label class="volume" title="Volume">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
-      <input id="vol" type="range" min="1" max="11" step="1" value="8" aria-label="Volume">
+      <input id="vol" type="range" min="0" max="127" step="1" value="100" aria-label="Volume">
     </label>
   </div>
 </footer>

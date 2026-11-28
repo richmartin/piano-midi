@@ -1,0 +1,486 @@
+{
+ "openscore": [
+  {
+   "source": "openscore",
+   "ref": "lc1",
+   "title": "04 Ständchen",
+   "composer": "Franz Schubert",
+   "composer_dates": null,
+   "detail": "Schwanengesang, D.957",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Schubert,_Franz/Schwanengesang,_D.957/04_Ständchen/lc1.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Schubert,_Franz/Schwanengesang,_D.957/04_Ständchen",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc2",
+   "title": "Der Erlkönig",
+   "composer": "Franz Schubert",
+   "composer_dates": null,
+   "detail": "",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Schubert,_Franz/_/Der_Erlkönig/lc2.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Schubert,_Franz/_/Der_Erlkönig",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc3",
+   "title": "Die Lotosblume",
+   "composer": "Robert Schumann",
+   "composer_dates": null,
+   "detail": "Myrthen",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Schumann,_Robert/Myrthen/Die_Lotosblume/lc3.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Schumann,_Robert/Myrthen/Die_Lotosblume",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc4",
+   "title": "Liebst du um Schönheit",
+   "composer": "Clara Schumann",
+   "composer_dates": null,
+   "detail": "",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Schumann,_Clara/_/Liebst_du_um_Schönheit/lc4.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Schumann,_Clara/_/Liebst_du_um_Schönheit",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc5",
+   "title": "Lied",
+   "composer": "Clara Mathilda Faisst",
+   "composer_dates": "1872–1948",
+   "detail": "",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Faisst,_Clara_Mathilda/_/Lied/lc5.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Faisst,_Clara_Mathilda/_/Lied",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc6",
+   "title": "A Picture of Her Face",
+   "composer": "Scott Joplin",
+   "composer_dates": "1868–1917",
+   "detail": "",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Joplin,_Scott/_/A_Picture_of_Her_Face/lc6.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Joplin,_Scott/_/A_Picture_of_Her_Face",
+   "auto": true,
+   "group": "Lieder and songs"
+  },
+  {
+   "source": "openscore",
+   "ref": "lc7",
+   "title": "Sérénade",
+   "composer": "Augusta Mary Anne Holmès",
+   "composer_dates": null,
+   "detail": "",
+   "instrument": "Voice and piano",
+   "licence": "CC0 (public domain)",
+   "formats": {
+    "mxl": "https://raw.githubusercontent.com/OpenScore/Lieder/main/scores/Holmès,_Augusta_Mary_Anne/_/Sérénade/lc7.mxl"
+   },
+   "page": "https://github.com/OpenScore/Lieder/tree/main/scores/Holmès,_Augusta_Mary_Anne/_/Sérénade",
+   "auto": true,
+   "group": "Lieder and songs"
+  }
+ ],
+ "asap": [
+  {
+   "source": "asap",
+   "ref": "Chopin/Ballades/1",
+   "composer": "Chopin",
+   "composer_dates": null,
+   "title": "Ballade No. 1",
+   "detail": "Ballades",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Chopin/Ballades/1/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Chopin/Ballades/1",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Chopin/Etudes_op_10/12",
+   "composer": "Chopin",
+   "composer_dates": null,
+   "title": "Etude Op. 10 No. 12",
+   "detail": "Etudes Op. 10",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Chopin/Etudes_op_10/12/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Chopin/Etudes_op_10/12",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Chopin/Etudes_op_10/3",
+   "composer": "Chopin",
+   "composer_dates": null,
+   "title": "Etude Op. 10 No. 3",
+   "detail": "Etudes Op. 10",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Chopin/Etudes_op_10/3/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Chopin/Etudes_op_10/3",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Chopin/Etudes_op_25/1",
+   "composer": "Chopin",
+   "composer_dates": null,
+   "title": "Etude Op. 25 No. 1",
+   "detail": "Etudes Op. 25",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Chopin/Etudes_op_25/1/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Chopin/Etudes_op_25/1",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Bach/Fugue/bwv_846",
+   "composer": "Bach",
+   "composer_dates": null,
+   "title": "Fugue, BWV 846",
+   "detail": "Fugue",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Bach/Fugue/bwv_846/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Bach/Fugue/bwv_846",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Bach/Prelude/bwv_846",
+   "composer": "Bach",
+   "composer_dates": null,
+   "title": "Prelude, BWV 846",
+   "detail": "Prelude",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Bach/Prelude/bwv_846/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Bach/Prelude/bwv_846",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Schubert/Impromptu_op.90_D.899/3",
+   "composer": "Schubert",
+   "composer_dates": null,
+   "title": "Impromptu Op. 90 D.899 No. 3",
+   "detail": "Impromptu Op. 90 D.899",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Schubert/Impromptu_op.90_D.899/3/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Schubert/Impromptu_op.90_D.899/3",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Ravel/Pavane",
+   "composer": "Ravel",
+   "composer_dates": null,
+   "title": "Pavane",
+   "detail": "",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Ravel/Pavane/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Ravel/Pavane",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Beethoven/Piano_Sonatas/21-1",
+   "composer": "Beethoven",
+   "composer_dates": null,
+   "title": "Piano Sonata No. 21: I",
+   "detail": "Piano Sonatas",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Beethoven/Piano_Sonatas/21-1/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Beethoven/Piano_Sonatas/21-1",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Beethoven/Piano_Sonatas/8-2",
+   "composer": "Beethoven",
+   "composer_dates": null,
+   "title": "Piano Sonata No. 8: II",
+   "detail": "Piano Sonatas",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Beethoven/Piano_Sonatas/8-2/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Beethoven/Piano_Sonatas/8-2",
+   "auto": true
+  },
+  {
+   "source": "asap",
+   "ref": "Liszt/Hungarian_Rhapsodies/6",
+   "composer": "Liszt",
+   "composer_dates": null,
+   "title": "Hungarian Rhapsody No. 6",
+   "detail": "Hungarian Rhapsodies",
+   "group": "",
+   "instrument": "Piano",
+   "licence": "CC BY-NC-SA 4.0 (ASAP dataset)",
+   "formats": {
+    "musicxml": "https://raw.githubusercontent.com/fosfrancesco/asap-dataset/master/Liszt/Hungarian_Rhapsodies/6/xml_score.musicxml"
+   },
+   "page": "https://github.com/fosfrancesco/asap-dataset/tree/master/Liszt/Hungarian_Rhapsodies/6",
+   "auto": true
+  }
+ ],
+ "mutopia": [
+  {
+   "source": "mutopia",
+   "ref": "1",
+   "title": "Nocturne, Op. 9, No. 2",
+   "composer": "F. F. Chopin",
+   "composer_dates": "1810–1849",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/1.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/1-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1",
+   "auto": true,
+   "group": "",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "2",
+   "title": "Nocturne, Op. 9, No. 10",
+   "composer": "F. F. Chopin",
+   "composer_dates": "1810–1849",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/2.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/2-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2",
+   "auto": true,
+   "group": "",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "3",
+   "title": "Nocturne, Op. 9, No. 1",
+   "composer": "F. F. Chopin",
+   "composer_dates": "1810–1849",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/3.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/3-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=3",
+   "auto": true,
+   "group": "",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "4",
+   "title": "Maple Leaf Rag",
+   "composer": "S. Joplin",
+   "composer_dates": "1868–1917",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Jazz",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/4.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/4-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=4",
+   "auto": true,
+   "group": "",
+   "era": null
+  },
+  {
+   "source": "mutopia",
+   "ref": "5",
+   "title": "Étude in C, Op. 299",
+   "composer": "C. Czerny",
+   "composer_dates": "1791–1857",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/5.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/5-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=5",
+   "auto": true,
+   "group": "",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "6",
+   "title": "Wiegenlied, Op. 49",
+   "composer": "J. Brahms",
+   "composer_dates": "1833-1897",
+   "detail": "1833 · Schirmer",
+   "instrument": "Voice, Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/6.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/6-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=6",
+   "auto": true,
+   "group": "Lieder and songs",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "7",
+   "title": "A Tune",
+   "composer": "R. Kumar",
+   "composer_dates": "1988–",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Modern",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/7.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/7-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=7",
+   "auto": true,
+   "group": "",
+   "era": "modern"
+  },
+  {
+   "source": "mutopia",
+   "ref": "8",
+   "title": "Another",
+   "composer": "Kruetzer",
+   "composer_dates": "?–?",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Classical",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/8.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/8-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=8",
+   "auto": true,
+   "group": "",
+   "era": "classical"
+  },
+  {
+   "source": "mutopia",
+   "ref": "9",
+   "title": "Waltz",
+   "composer": "J. Strauss Jr.",
+   "composer_dates": "1825–1899",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Romantic",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/9.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/9-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=9",
+   "auto": true,
+   "group": "",
+   "era": "romantic"
+  },
+  {
+   "source": "mutopia",
+   "ref": "10",
+   "title": "Invention 1, BWV 772",
+   "composer": "J. S. Bach",
+   "composer_dates": "1685–1750",
+   "detail": "1833 · Schirmer",
+   "instrument": "Piano",
+   "style": "Baroque",
+   "licence": "Public Domain",
+   "formats": {
+    "mid": "https://www.mutopiaproject.org/ftp/x/10.mid",
+    "pdf": "https://www.mutopiaproject.org/ftp/x/10-a4.pdf"
+   },
+   "page": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=10",
+   "auto": true,
+   "group": "",
+   "era": "baroque"
+  }
+ ]
+}

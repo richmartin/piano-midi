@@ -606,5 +606,8 @@ func (h *Hub) Subscribe(target, user string) (<-chan PageState, func(), error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(d.subs, ch)
+		if d.id != Grand && d.out == nil && len(d.subs) == 0 && h.devs[d.id] == d {
+			delete(h.devs, d.id) // a browser that has gone, and nobody is watching it any more
+		}
 	}, nil
 }

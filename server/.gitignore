@@ -1,0 +1,7 @@
+/piano
+/data/
+/bin/
+*.db
+*.db-*
+.env*
+!.env.example.docker

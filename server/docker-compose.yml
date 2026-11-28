@@ -1,0 +1,71 @@
+# ╔══════════════════════════════════════════════════════════════════════════╗
+# ║  This file is OVERWRITTEN on every deploy.sh run. Server-specific        ║
+# ║  configuration belongs in .env.docker, which is preserved.              ║
+# ╚══════════════════════════════════════════════════════════════════════════╝
+services:
+  piano:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        BUILD_COMMIT: ${BUILD_COMMIT:-dev}
+    image: piano:latest
+    container_name: piano
+    restart: unless-stopped
+    ports:
+      - "${PIANO_PUBLISH_PORT:-8630}:8080"
+    environment:
+      PIANO_DATA_DIR: /data
+      PIANO_LIBRARY_DIR: /library
+      PIANO_HTTP_PORT: "8080"
+      PIANO_SESSION_SECRET: ${PIANO_SESSION_SECRET:-}
+      PIANO_ADMIN_USER: ${PIANO_ADMIN_USER:-}
+      PIANO_ADMIN_PASSWORD: ${PIANO_ADMIN_PASSWORD:-}
+      PIANO_ALLOW_REGISTRATION: ${PIANO_ALLOW_REGISTRATION:-0}
+      PIANO_AUTH_COOKIE_SECURE: ${PIANO_AUTH_COOKIE_SECURE:-1}
+      PIANO_BASE_URL: ${PIANO_BASE_URL:-https://piano.fam-mart.in}
+      # The token pianod (the grand, on the Pi) connects with. Empty: the grand can never connect.
+      PIANO_DEVICE_TOKEN: ${PIANO_DEVICE_TOKEN:-}
+      # AI goes through Zeus only (~/Agents/CLAUDE.md). Token issued by the operator in Zeus's ZEUS_TOKENS.
+      ZEUS_URL: ${ZEUS_URL:-http://host.docker.internal:8390}
+      ZEUS_TOKEN: ${ZEUS_TOKEN:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - piano-data:/data
+      # The recordings: library.json and midi-files/, published by regenerate_library.py.
+      - ${PIANO_LIBRARY_HOST_DIR:-/var/www/piano.fam-mart.in}:/library:ro
+      - piano-deployer-sock:/var/run/deployer
+      - ${FIXER_SOCKET_HOST_PATH:-piano-fixer-none}:/var/run/fixer
+    depends_on:
+      - deployer
+
+  deployer:
+    build:
+      context: ./trellis/deployer
+      dockerfile: Dockerfile
+    container_name: piano-deployer
+    restart: unless-stopped
+    environment:
+      DEPLOYER_APP_DIR: /app
+      DEPLOYER_SERVICE_NAME: piano
+      DEPLOYER_SOCKET: /var/run/deployer/trellis-deployer.sock
+      DEPLOYER_BRANCH: main
+      DEPLOYER_HEALTH_URL: http://piano:8080/api/health
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/app
+      - piano-deployer-sock:/var/run/deployer
+
+volumes:
+  piano-data:
+  piano-deployer-sock:
+  piano-fixer-none:
+
+networks:
+  # murdoch's default docker address pools are exhausted; every stack pins a 10.99.x.0/24.
+  # 10.99.24.0/24 was free in `docker network ls` on murdoch on 2026-11-28.
+  default:
+    ipam:
+      config:
+        - subnet: 10.99.24.0/24

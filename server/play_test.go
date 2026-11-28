@@ -180,8 +180,11 @@ func TestADeviceConnectsIsSentAPieceAndItsReportsReachThePage(t *testing.T) {
 func TestBadRequestsAreRefusedWithTheirReason(t *testing.T) {
 	_, base := site(t)
 	stream(t, base, deviceUser, "/api/device/stream?device=grand&kind=grand")()
-	for _, c := range []struct{ user, method, path, body, want string; code int }{
-		{"anna", "POST", "/api/play", `{"ids":["file-id-000001"],"shuffel":true}`, `unknown field "shuffel" (this takes hands, id, ids, shuffle, speed, target, transpose)`, 400},
+	for _, c := range []struct {
+		user, method, path, body, want string
+		code                           int
+	}{
+		{"anna", "POST", "/api/play", `{"ids":["file-id-000001"],"shuffel":true}`, `unknown field "shuffel" (this takes all, hands, id, ids, shuffle, speed, target, transpose)`, 400},
 		{"anna", "POST", "/api/play", `{"ids":["file-id-999999"]}`, "no such work", 400},
 		{"anna", "POST", "/api/seek", `{}`, "t is required", 400},
 		{"anna", "POST", "/api/volume", `{"v":500}`, "0 to 127", 400},

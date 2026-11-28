@@ -69,10 +69,11 @@ func (s *Server) handleDeviceStream(w http.ResponseWriter, r *http.Request) {
 			if !open || !send(b) { // replaced by a newer connection of the same device, or gone
 				return
 			}
-		case <-tick.C:
-			if !send([]byte(`{"cmd":"ping"}`)) {
+		case <-tick.C: // a comment line: it keeps the stream open and is no command
+			if _, err := w.Write([]byte(": still here\n\n")); err != nil {
 				return
 			}
+			w.(http.Flusher).Flush()
 		}
 	}
 }
@@ -180,6 +181,14 @@ func (s *Server) transport() map[string]command {
 		}
 	}
 	return map[string]command{
+		"status": func(r *http.Request) (any, error) { // a target's state now (the page follows /api/events instead)
+			var req onTarget
+			if err := decodeStrict(r, &req, 4<<10); err != nil {
+				return nil, err
+			}
+			st, err := s.hub.StateOf(t(req.Target), userID(r))
+			return map[string]any{"state": st}, err
+		},
 		"toggle": simple(s.hub.Toggle), "pause": simple(s.hub.Pause), "resume": simple(s.hub.Resume),
 		"stop": simple(s.hub.Stop), "next": simple(s.hub.Next), "prev": simple(s.hub.Prev),
 		"play": func(r *http.Request) (any, error) {
@@ -187,6 +196,7 @@ func (s *Server) transport() map[string]command {
 				Target    string   `json:"target"`
 				IDs       []string `json:"ids"`
 				ID        string   `json:"id"`
+				All       bool     `json:"all"` // the whole library
 				Shuffle   bool     `json:"shuffle"`
 				Transpose *int     `json:"transpose"`
 				Speed     *float64 `json:"speed"`
@@ -197,6 +207,12 @@ func (s *Server) transport() map[string]command {
 			}
 			if req.ID != "" {
 				req.IDs = append([]string{req.ID}, req.IDs...)
+			}
+			if req.All {
+				if s.lib == nil || len(req.IDs) > 0 {
+					return nil, errors.New("all plays the whole library: give it without ids")
+				}
+				req.IDs = s.lib.All()
 			}
 			return nil, s.hub.Play(t(req.Target), userID(r), req.IDs,
 				hub.PlayOptions{Shuffle: req.Shuffle, Transpose: req.Transpose, Speed: req.Speed, Hands: req.Hands})

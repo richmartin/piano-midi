@@ -12,7 +12,7 @@ var perform = &Perform{
 	Notes: []Note{
 		{StartMs: 1000, EndMs: 1900, Pitch: 48, Velocity: 50, Staff: ip(2), ScoreNoteID: "zn2", ScoreTiedIDs: []string{"zn3"}},
 		{StartMs: 0, EndMs: 500, Pitch: 72, Velocity: 300, Staff: ip(1), ScoreNoteID: "zn1"},
-		{StartMs: 5, EndMs: 5, Pitch: 60, Velocity: 60, Staff: ip(1)},   // no length: dropped
+		{StartMs: 5, EndMs: 5, Pitch: 60, Velocity: 60, Staff: ip(1)},  // no length: dropped
 		{StartMs: 5, EndMs: 9, Pitch: 200, Velocity: 60, Staff: ip(1)}, // off the keyboard: dropped
 	},
 	Pedals: []Pedal{{AtMs: 0, CC: 64, Value: 127}, {AtMs: 500, CC: 64, Value: 0}},
