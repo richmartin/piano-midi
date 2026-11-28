@@ -519,3 +519,4 @@ button.status:hover, button.status[aria-expanded="true"] { border-color: var(--l
 .read-notes summary { cursor: pointer; color: var(--brass); }
 .read-notes ul { margin: 6px 0 0; padding-left: 18px; }
 .read-notes li { margin: 3px 0; }
+.read-head { margin: 8px 0 0; color: var(--brass); }

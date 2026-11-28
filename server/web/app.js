@@ -737,7 +737,9 @@ async function refreshScores() {
       <div class="sub">${esc(s.composer)} · <span class="badge">${SCORE_STATE[s.state] || esc(s.state)}</span>
       ${s.state === "ready" && s.sheet ? ` · <a href="#/score/${esc(s.id)}">open the score</a>` : ""}
       ${s.warning ? ` · ${esc(s.warning)}` : ""}${s.state === "failed" && s.error ? `<br>${linkify(s.error)}` : ""}
-      ${s.reading && (s.reading.notes || []).length ? `<details class="read-notes"><summary>What the reader said of its reading</summary><ul>${s.reading.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
+      ${(s.reading && (s.reading.notes || []).length) || (s.warnings || []).length ? `<details class="read-notes"><summary>${s.reading && (s.reading.notes || []).length ? "What the reader said of its reading" : "How it was played"}</summary>
+        ${s.reading && (s.reading.notes || []).length ? `<ul>${s.reading.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+        ${(s.warnings || []).length ? `${s.reading && (s.reading.notes || []).length ? `<p class="read-head">How it was played</p>` : ""}<ul>${s.warnings.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</details>` : ""}
       ${s.state === "failed" && !s.piano_parts && (s.parts || []).length > 1 ? `<br><span class="part-pick">The piano plays: ${s.parts.map(p =>
         `<button class="chip" data-part="${esc(p.id)}" data-score="${esc(s.id)}">${esc(p.name || p.id)}</button>`).join("")}
         <button class="chip" data-part="*" data-score="${esc(s.id)}">all of them</button></span>` : ""}</div></div>

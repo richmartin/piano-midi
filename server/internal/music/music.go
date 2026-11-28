@@ -51,6 +51,10 @@ type Note struct {
 	Staff        *int     `json:"staff,omitempty"`
 	ScoreNoteID  string   `json:"scoreNoteId,omitempty"`
 	ScoreTiedIDs []string `json:"scoreTiedIds,omitempty"`
+	// Ornament is set on a note that is one piece of a figure Zeus played out: the sign's name
+	// ("trill-mark", "inverted-mordent", "turn", …) or "grace". Every piece carries the printed
+	// note's ScoreNoteID, so several performed notes may name one printed note.
+	Ornament string `json:"ornament,omitempty"`
 }
 
 // Pedal is one pedal move of a performance.

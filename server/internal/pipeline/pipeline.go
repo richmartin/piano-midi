@@ -38,6 +38,7 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,10 @@ type Job struct {
 	PerformedAs string   `json:"performed_as,omitempty"`
 	Revision    string   `json:"revision,omitempty"`
 	Layout      string   `json:"layout,omitempty"` // what the page holds, as the person said: a key of Layouts, or ""
+	// By is the composer as the piano knows them (the record's own; not kept here). Zeus plays
+	// ornaments by the practice of the composer's time and finds the composer in the score; a
+	// score that doesn't name one (every reading from a printed page) is told.
+	By string `json:"-"`
 }
 
 // Result is a converted score: the score the page draws, and Zeus's performance of it.
@@ -742,7 +747,7 @@ func (p *Pipeline) Convert(path, kind string, job *Job, workdir string) (Result,
 	if has(Styles, job.Style) {
 		style = job.Style
 	}
-	ask := map[string]any{"musicxml": score, "parts": chosen, "style": style, "seed": seed}
+	ask := map[string]any{"musicxml": WithComposer(score, job.By), "parts": chosen, "style": style, "seed": seed}
 	if scale := job.TempoScale; scale != 0 && math.Abs(scale-1) > 1e-6 {
 		ask["tempoScale"] = scale
 	}
@@ -797,4 +802,31 @@ func (p *Pipeline) Convert(path, kind string, job *Job, workdir string) (Result,
 func notesOf(read map[string]any) []string {
 	warnings, _ := read["warnings"].([]any)
 	return texts(warnings, 10)
+}
+
+var (
+	composerNamed = regexp.MustCompile(`<creator\b[^>]*\btype\s*=\s*["']composer["'][^>]*>\s*[^<\s]`)
+	identOpen     = regexp.MustCompile(`<identification\b[^>]*>`)
+	identBefore   = regexp.MustCompile(`<(?:defaults|credit|part-list)\b`) // identification comes before these
+)
+
+// WithComposer is the score naming its composer, when it doesn't already and the piano knows who
+// it is (a reading from a printed page names nobody). Zeus chooses how to play trills and grace
+// notes from the composer's time, and looks for the composer here; an unknown one is left out
+// rather than guessed. A score that names its composer is returned as it is.
+func WithComposer(score, name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.EqualFold(name, "unknown composer") || composerNamed.MatchString(score) {
+		return score
+	}
+	var esc strings.Builder
+	_ = xml.EscapeText(&esc, []byte(name))
+	creator := `<creator type="composer">` + esc.String() + `</creator>`
+	if at := identOpen.FindStringIndex(score); at != nil {
+		return score[:at[1]] + creator + score[at[1]:]
+	}
+	if at := identBefore.FindStringIndex(score); at != nil {
+		return score[:at[0]] + "<identification>" + creator + "</identification>" + score[at[0]:]
+	}
+	return score
 }

@@ -663,3 +663,34 @@ func TestTheReaderIsToldWhatThePageHoldsAndNothingWhenThatIsNotKnown(t *testing.
 		}
 	}
 }
+
+func TestAScoreThatNamesNobodyIsToldItsComposer(t *testing.T) {
+	bare := `<score-partwise version="4.0"><part-list><score-part id="P1"/></part-list><part id="P1"/></score-partwise>`
+	for _, c := range []struct{ name, score, by, want string }{
+		{"a reading: named before the part list", bare, "Oskar Rieding",
+			`<score-partwise version="4.0"><identification><creator type="composer">Oskar Rieding</creator></identification><part-list>`},
+		{"an identification without a composer gains one", strings.Replace(bare, "<part-list>", `<identification><rights>CC0</rights></identification><part-list>`, 1), "Fanny Hensel",
+			`<identification><creator type="composer">Fanny Hensel</creator><rights>CC0</rights></identification>`},
+		{"a name is written safely", bare, "Smith & <Sons>", `<creator type="composer">Smith &amp; &lt;Sons&gt;</creator>`},
+		{"before the page defaults, where MusicXML wants it", strings.Replace(bare, "<part-list>", `<defaults/><credit/><part-list>`, 1), "Bach",
+			`</identification><defaults/><credit/><part-list>`},
+	} {
+		if got := WithComposer(c.score, c.by); !strings.Contains(got, c.want) {
+			t.Errorf("%s: got %s", c.name, got)
+		}
+	}
+	named := strings.Replace(bare, "<part-list>", `<identification><creator type="composer">Franz Schubert</creator></identification><part-list>`, 1)
+	for name, c := range map[string][2]string{"the score's own composer stands": {named, "Somebody Else"}, "nobody known": {bare, ""},
+		"unknown is not a name": {bare, "Unknown composer"}} {
+		if got := WithComposer(c[0], c[1]); got != c[0] {
+			t.Errorf("%s: the score was changed to %s", name, got)
+		}
+	}
+	// and it is what Zeus is sent
+	z := newZeus(t)
+	_, _, _, err := convert(t, z, t.TempDir(), "input.pdf", []byte("%PDF-1.4 scan"), &Job{By: "Oskar Rieding"})
+	ok(t, err)
+	if body := string(z.posts("perform")[0].body); !strings.Contains(body, `creator type=\"composer\"\u003eOskar Rieding`) && !strings.Contains(body, `creator type=\"composer\">Oskar Rieding`) {
+		t.Fatalf("perform was sent %s", body)
+	}
+}

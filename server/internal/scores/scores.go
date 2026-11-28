@@ -973,6 +973,7 @@ func (s *Store) perform(rec *Record) (err error) {
 		return errors.New("there is no pipeline to convert it")
 	}
 	folder := filepath.Join(s.dir, rec.ID)
+	rec.Job.By = rec.Composer // (who wrote it, for the playing of its ornaments: pipeline.WithComposer)
 	made, err := s.convert(filepath.Join(folder, "input."+rec.Input), rec.Input, &rec.Job, folder)
 	if err != nil {
 		return err
