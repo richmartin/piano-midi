@@ -84,10 +84,17 @@ type Part struct {
 
 // Reading is what a score's record says of how it was read from its pages.
 type Reading struct {
-	Measures any `json:"measures,omitempty"` // bars read
-	Low      any `json:"low,omitempty"`      // of those, how many the reader doubted
-	Pages    any `json:"pages"`
+	Measures any      `json:"measures,omitempty"` // bars read
+	Low      any      `json:"low,omitempty"`      // of those, how many the reader doubted
+	Pages    any      `json:"pages"`
+	Notes    []string `json:"notes,omitempty"` // what the reader said of its own reading (a part may be missing, …)
 }
+
+// Layouts is what a printed page can be said to hold, and the hint Zeus's reader is given for
+// each. The hint says what is true of the PAGE, not of what the piano will play: Zeus checks its
+// reading against it, and "read as 1 part on 2 staves, but the page should have 2 parts on 3" is
+// how a missing solo line is noticed. Not known: no hint at all.
+var Layouts = map[string]string{"piano": "pianoform", "solo-with-piano": "solo-with-piano"}
 
 // Job is the part of a score's record the pipeline reads and writes: Style, TempoScale and
 // PianoParts as asked (PianoParts is filled in when the choice is clear); the parts found, the ids
@@ -105,6 +112,7 @@ type Job struct {
 	Reading     *Reading `json:"reading,omitempty"`
 	PerformedAs string   `json:"performed_as,omitempty"`
 	Revision    string   `json:"revision,omitempty"`
+	Layout      string   `json:"layout,omitempty"` // what the page holds, as the person said: a key of Layouts, or ""
 }
 
 // Result is a converted score: the score the page draws, and Zeus's performance of it.
@@ -643,7 +651,10 @@ func (p *Pipeline) musicxml(path, kind string, job *Job, workdir string, end tim
 		read, id, err := p.job("omr", &job.OmrJob, func() ([]byte, string, error) {
 			var body bytes.Buffer
 			w := multipart.NewWriter(&body)
-			err := w.WriteField("hint", "pianoform")
+			var err error
+			if hint := Layouts[job.Layout]; hint != "" {
+				err = w.WriteField("hint", hint)
+			}
 			if err == nil {
 				var f io.Writer
 				if f, err = w.CreateFormFile("file", "score.pdf"); err == nil {
@@ -663,7 +674,7 @@ func (p *Pipeline) musicxml(path, kind string, job *Job, workdir string, end tim
 		if bars := numOr(q, "measures", 0); bars != 0 && numOr(q, "low", 0)/bars > doubtful {
 			job.Warning = "doubtful reading: some bars may be wrong"
 		}
-		job.Reading = &Reading{Measures: q["measures"], Low: q["low"], Pages: read["pages"]}
+		job.Reading = &Reading{Measures: q["measures"], Low: q["low"], Pages: read["pages"], Notes: notesOf(read)}
 		if err := p.keepReading(read, id, workdir); err != nil {
 			return "", err
 		}
@@ -780,4 +791,10 @@ func (p *Pipeline) Convert(path, kind string, job *Job, workdir string) (Result,
 	}
 	job.Revision = perform.Revision
 	return Result{MusicXML: score, Perform: perform}, nil
+}
+
+// notesOf is what Zeus's reader said of its own reading, for the person to see.
+func notesOf(read map[string]any) []string {
+	warnings, _ := read["warnings"].([]any)
+	return texts(warnings, 10)
 }

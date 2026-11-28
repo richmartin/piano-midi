@@ -573,6 +573,12 @@ async function scores() {
           <input type="file" name="file" accept=".pdf,.xml,.musicxml,.mxl" required>
           <input type="text" name="title" placeholder="Title (optional)">
           <input type="text" name="composer" placeholder="Composer (optional)">
+          <label class="score-layout">On the page
+            <select name="layout" aria-label="What is printed on the page">
+              <option value="piano">Piano alone</option>
+              <option value="solo-with-piano">A voice or an instrument, with piano</option>
+              <option value="">Something else, or not sure</option>
+            </select></label>
           <button class="btn">Import</button>
         </form>
       </details>
@@ -595,7 +601,8 @@ async function scores() {
     if (!f) return;
     const data = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result.split(",")[1]); rd.readAsDataURL(f); });
     const r = await api("score_upload", { name: f.name, data_b64: data, title: e.target.title.value.trim() || undefined,
-                                          composer: e.target.composer.value.trim() || undefined });
+                                          composer: e.target.composer.value.trim() || undefined,
+                                          layout: /\.pdf$/i.test(f.name) ? e.target.layout.value || undefined : undefined });
     if (r) { toast(`“${r.score.title}” is in the queue`); e.target.reset(); refreshScores(); }
   };
   refreshScores();
@@ -698,6 +705,7 @@ async function refreshScores() {
       <div class="sub">${esc(s.composer)} · <span class="badge">${SCORE_STATE[s.state] || esc(s.state)}</span>
       ${s.state === "ready" && s.sheet ? ` · <a href="#/score/${esc(s.id)}">open the score</a>` : ""}
       ${s.warning ? ` · ${esc(s.warning)}` : ""}${s.state === "failed" && s.error ? `<br>${linkify(s.error)}` : ""}
+      ${s.reading && (s.reading.notes || []).length ? `<details class="read-notes"><summary>What the reader said of its reading</summary><ul>${s.reading.notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
       ${s.state === "failed" && !s.piano_parts && (s.parts || []).length > 1 ? `<br><span class="part-pick">The piano plays: ${s.parts.map(p =>
         `<button class="chip" data-part="${esc(p.id)}" data-score="${esc(s.id)}">${esc(p.name || p.id)}</button>`).join("")}
         <button class="chip" data-part="*" data-score="${esc(s.id)}">all of them</button></span>` : ""}</div></div>

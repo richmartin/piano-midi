@@ -203,6 +203,7 @@ func (s *Server) content() map[string]command {
 				Title    string `json:"title"`
 				Composer string `json:"composer"`
 				Page     string `json:"page"`
+				Layout   string `json:"layout"` // what the page holds: piano, solo-with-piano, or left out
 			}](r, 60<<20)
 			if err != nil {
 				return nil, err
@@ -214,7 +215,7 @@ func (s *Server) content() map[string]command {
 			if err != nil {
 				return nil, errors.New("data_b64 is not base64")
 			}
-			rec, err := s.scores.AddUpload(req.Name, data, scores.Item{Title: req.Title, Composer: req.Composer, Page: req.Page})
+			rec, err := s.scores.AddUpload(req.Name, data, scores.Item{Title: req.Title, Composer: req.Composer, Page: req.Page, Layout: req.Layout})
 			return map[string]any{"score": rec}, err
 		},
 		"score_add": func(r *http.Request) (any, error) { // a performance made elsewhere (Saxy's "Keep on the piano")
@@ -252,12 +253,18 @@ func (s *Server) content() map[string]command {
 			rec, err := s.scores.Retry(id)
 			return map[string]any{"score": rec}, err
 		},
-		"score_reimport": func(r *http.Request) (any, error) {
-			id, err := needID(r)
+		"score_reimport": func(r *http.Request) (any, error) { // read the stored file again, perhaps described afresh
+			req, err := read[struct {
+				ID     string  `json:"id"`
+				Layout *string `json:"layout"`
+			}](r, small)
+			if err == nil && req.ID == "" {
+				err = errors.New("id is required")
+			}
 			if err != nil {
 				return nil, err
 			}
-			rec, err := s.scores.Reimport(id)
+			rec, err := s.scores.Reimport(req.ID, req.Layout)
 			return map[string]any{"score": rec}, err
 		},
 		"score_refresh": func(r *http.Request) (any, error) {
@@ -331,6 +338,14 @@ func itemOf(m map[string]any) scores.Item {
 	str := func(k string) string { v, _ := m[k].(string); return v }
 	it := scores.Item{Title: str("title"), Composer: str("composer"), Detail: str("detail"), Source: str("source"),
 		Ref: str("ref"), Page: str("page"), Licence: str("licence"), Formats: map[string]string{}}
+	// what a source says its score is for tells what its printed page holds (it matters for the
+	// sources that come as PDF: Zeus's reader is told, and says when a part is missing)
+	switch inst := strings.ToLower(str("instrument")); {
+	case inst == "piano":
+		it.Layout = "piano"
+	case strings.Contains(inst, " and piano"):
+		it.Layout = "solo-with-piano"
+	}
 	if f, ok := m["formats"].(map[string]any); ok {
 		for k, v := range f {
 			if u, ok := v.(string); ok {

@@ -227,7 +227,7 @@ func read(t *testing.T, path string) string {
 
 func TestAPDFIsReadByZeusThenPerformed(t *testing.T) {
 	z := newZeus(t)
-	out, job, work, err := convert(t, z, t.TempDir(), "input.pdf", []byte("%PDF-1.4 scan"), nil)
+	out, job, work, err := convert(t, z, t.TempDir(), "input.pdf", []byte("%PDF-1.4 scan"), &Job{Layout: "piano"})
 	ok(t, err)
 	omr, perform := z.posts("omr")[0], z.posts("perform")[0]
 	if !bytes.Contains(omr.body, []byte("%PDF-1.4 scan")) || !bytes.Contains(omr.body, []byte(`name="hint"`)) ||
@@ -579,7 +579,7 @@ func TestTheReadingKeepsItsPagesAndWhereEachBarIs(t *testing.T) {
 		t.Fatal("the pages weren't kept")
 	}
 	rec, _ := json.Marshal(job.Reading)
-	if string(rec) != `{"measures":40,"low":1,"pages":2}` {
+	if string(rec) != `{"measures":40,"low":1,"pages":2,"notes":["read twice"]}` {
 		t.Fatalf("the record's reading is %s", rec)
 	}
 	var back ReadingFile // what the store reads it as
@@ -642,4 +642,24 @@ func TestZeusAnsweringNonsenseIsSaid(t *testing.T) {
 	p.Sleep = func(time.Duration) {}
 	_, err := p.Convert(filepath.Join(dir, "input.xml"), "xml", &Job{}, dir)
 	refused(t, err, "Zeus's reply made no sense")
+}
+
+func TestTheReaderIsToldWhatThePageHoldsAndNothingWhenThatIsNotKnown(t *testing.T) {
+	// The hint is about the page, not about what the piano plays: a violin-and-piano score sent as
+	// "pianoform" passes Zeus's check in silence when the violin line is missing from the reading.
+	for layout, want := range map[string]string{"piano": "pianoform", "solo-with-piano": "solo-with-piano", "": ""} {
+		z := newZeus(t)
+		_, job, _, err := convert(t, z, t.TempDir(), "input.pdf", []byte("%PDF-1.4 scan"), &Job{Layout: layout})
+		ok(t, err)
+		body := z.posts("omr")[0].body
+		if want == "" && bytes.Contains(body, []byte(`name="hint"`)) {
+			t.Fatalf("a hint was sent for a page nobody described: %q", body)
+		}
+		if want != "" && !bytes.Contains(body, []byte("name=\"hint\"\r\n\r\n"+want+"\r\n")) {
+			t.Fatalf("layout %q: the reading was asked for with %q", layout, body)
+		}
+		if job.Reading == nil || len(job.Reading.Notes) != 1 || job.Reading.Notes[0] != "read twice" {
+			t.Fatalf("the reader's own notes were not kept: %+v", job.Reading)
+		}
+	}
 }

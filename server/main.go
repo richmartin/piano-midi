@@ -190,7 +190,9 @@ func main() {
 			if !found {
 				return nil
 			}
-			same := func(want string) bool { return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 }
+			same := func(want string) bool {
+				return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+			}
 			switch {
 			case same(deviceToken):
 				return &trellis.User{ID: deviceUser, Username: "the grand piano", Role: trellis.RoleStandardUser, Active: true}

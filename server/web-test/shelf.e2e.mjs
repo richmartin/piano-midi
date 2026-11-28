@@ -74,3 +74,19 @@ test("on a phone the ways in are still there: the bookshelf is one tap from the 
   assert.ok(await page.locator("#shelf-body .work").filter({ hasText: "Ständchen" }).getByRole("link", { name: "Open" }).isVisible());
   await page.setViewportSize({ width: 1200, height: 900 });
 });
+
+test("a PDF brought to the bookshelf says what is on its page, and the reader's own notes are shown", async () => {
+  await page.goto(`${base}/#/scores`);
+  await page.getByText("Import a score you already have").click();
+  await page.locator('#score-up input[type="file"]').setInputFiles({ name: "concerto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 a violin and a piano") });
+  await page.locator("#score-up input[name=title]").fill("Concerto in B minor");
+  await page.getByLabel("What is printed on the page").selectOption({ label: "A voice or an instrument, with piano" });
+  await page.getByRole("button", { name: "Import" }).click();
+  const row = page.locator("#score-list .work").filter({ hasText: "Concerto in B minor" });
+  await row.getByRole("link", { name: "open the score" }).waitFor({ timeout: 20000 });
+  const asked = h.zeus.seen.filter(r => r.method === "POST" && r.path === "/ai/v1/omr").pop();
+  assert.equal(asked.hint, "solo-with-piano");                // what is true of the page, not of what the piano plays
+  assert.equal(asked.priority, "deferred");
+  await row.getByText("What the reader said of its reading").click();
+  await row.getByText("read twice, at 300 and 400 dpi").waitFor();
+});

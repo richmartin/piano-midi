@@ -423,7 +423,7 @@ func TestReimportMakesAFreshScoreFromTheStoredFile(t *testing.T) {
 		Formats: map[string]string{"pdf": "https://x/a.pdf"}})
 	ok(t, err)
 	s.Step()
-	fresh, err := s.Reimport(old.ID)
+	fresh, err := s.Reimport(old.ID, nil)
 	ok(t, err)
 	if fresh.ID == old.ID || fresh.Source != "mutopia" || *fresh.Ref != "1590" || fresh.Detail != "1833" || fresh.State != "queued" {
 		t.Fatalf("imported again as %+v", fresh)
@@ -439,11 +439,11 @@ func TestReimportMakesAFreshScoreFromTheStoredFile(t *testing.T) {
 	if !reflect.DeepEqual(revs, map[string]string{old.ID: "s1", fresh.ID: "s2"}) {
 		t.Fatalf("revisions %v", revs)
 	}
-	_, err = s.Reimport("score-nothing")
+	_, err = s.Reimport("score-nothing", nil)
 	says(t, err, "only a score the piano sent to the pipeline can be imported again")
 	handed, err := s.AddReady(Handoff{Title: "From Saxy"}, []byte("MThd"), nil)
 	ok(t, err)
-	_, err = s.Reimport(handed.ID)
+	_, err = s.Reimport(handed.ID, nil)
 	says(t, err, "imported again")
 }
 
@@ -935,4 +935,37 @@ func TestOnlyAScoreThePianoPerformedItselfHasBarsToCorrect(t *testing.T) {
 	waiting := upload(t, queued, "a.pdf", "%PDF", Item{})
 	_, err = queued.Bar(waiting.ID, "P1", "1") // not performed yet
 	says(t, err, "performed itself")
+}
+
+func TestWhatThePageHoldsIsKeptAndCanBeSaidAgainOnAReimport(t *testing.T) {
+	var asked []string
+	s := New(t.TempDir(), func(path, kind string, job *pipeline.Job, workdir string) (pipeline.Result, error) {
+		asked = append(asked, job.Layout)
+		return pipeline.Result{MusicXML: "<score-partwise/>", Perform: lied()}, nil
+	})
+	rec, err := s.AddUpload("concerto.pdf", []byte("%PDF-1.4"), Item{Layout: "solo-with-piano"})
+	if err != nil || rec.Layout != "solo-with-piano" {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	s.Step()
+	again, err := s.Reimport(rec.ID, nil) // the same page, described the same way
+	if err != nil || again.Layout != "solo-with-piano" {
+		t.Fatalf("%+v %v", again, err)
+	}
+	piano := "piano"
+	other, err := s.Reimport(rec.ID, &piano) // or described afresh
+	if err != nil || other.Layout != "piano" {
+		t.Fatalf("%+v %v", other, err)
+	}
+	s.Step()
+	s.Step()
+	if len(asked) != 3 || asked[0] != "solo-with-piano" || asked[1] != "solo-with-piano" || asked[2] != "piano" {
+		t.Fatalf("the pipeline was told %v", asked)
+	}
+	if _, err := s.AddUpload("x.pdf", []byte("%PDF-1.4"), Item{Layout: "orchestra"}); err == nil || !strings.Contains(err.Error(), "piano or solo-with-piano") {
+		t.Fatalf("an unknown layout: %v", err)
+	}
+	if len(s.List()) != 3 {
+		t.Fatalf("a refused upload left something behind: %d scores", len(s.List()))
+	}
 }

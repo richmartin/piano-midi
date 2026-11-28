@@ -82,7 +82,8 @@ function standInZeus() {
     req.on("data", c => chunks.push(c));
     req.on("end", () => {
       const body = Buffer.concat(chunks), path = req.url;
-      seen.push({ method: req.method, path, auth: req.headers.authorization, priority: req.headers["x-zeus-priority"] });
+      const hint = /name="hint"\r\n\r\n([^\r]*)/.exec(body.toString("latin1"));
+      seen.push({ method: req.method, path, auth: req.headers.authorization, priority: req.headers["x-zeus-priority"], hint: hint ? hint[1] : null });
       const json = (code, v) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(v)); };
       let m;
       if (!path.startsWith("/ai/")) {         // not Zeus at all: a source's own file, fetched as anyone would
@@ -100,7 +101,7 @@ function standInZeus() {
       }
       if (req.method === "POST" && path === "/ai/v1/omr") {
         const job = "omr" + (jobs.size + 1);
-        jobs.set(job, { musicxml: SCORE, parts: [], pages: 1, pageDpi: 300, pageImages: [`/ai/v1/omr/jobs/${job}/page-1.png`], realised: [], warnings: [],
+        jobs.set(job, { musicxml: SCORE, parts: [], pages: 1, pageDpi: 300, pageImages: [`/ai/v1/omr/jobs/${job}/page-1.png`], realised: [], warnings: ["read twice, at 300 and 400 dpi; kept the fuller one"],
           quality: { measures: 4, low: 1 },
           measures: [0, 1, 2, 3].map(i => ({ part: "P1", number: i + 1, page: 1, bbox: [10 + 300 * i, 20, 300, 80], confidence: i === 1 ? 0.3 : 0.95, flags: i === 1 ? ["no voice reaches the bar line"] : [] })) });
         return json(202, { job });
@@ -168,7 +169,9 @@ export async function start(opts = {}) {
   const zeus = await standInZeus();
   const data = mkdtempSync(join(tmpdir(), "piano-e2e-")), lib = join(data, "library");
   library(lib); shelf(data, zeus.url);
-  const port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`;
+  // a port nobody is using (asked of the system, not guessed: a guess once landed on another service)
+  const port = await new Promise(resolve => { const probe = createServer(); probe.listen(0, "127.0.0.1", () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
+  const base = `http://127.0.0.1:${port}`;
   const server = spawn(build(), [], { stdio: ["ignore", "inherit", "pipe"], env: { ...process.env, PIANO_DATA_DIR: data, PIANO_LIBRARY_DIR: lib, PIANO_HTTP_PORT: String(port),
     PIANO_ADMIN_USER: ADMIN.username, PIANO_ADMIN_PASSWORD: ADMIN.password, PIANO_DEVICE_TOKEN: DEVICE_TOKEN, PIANO_BASE_URL: base,
     PIANO_SESSION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef", ZEUS_URL: opts.zeus === false ? "" : zeus.url, ZEUS_TOKEN: "zeus-test-token", PIANO_TEST_SOURCES: zeus.url, BARPENCIL: barpencil } });

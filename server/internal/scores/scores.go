@@ -104,6 +104,10 @@ type Item struct {
 	Page     string            `json:"page"`
 	Licence  string            `json:"licence"`
 	Formats  map[string]string `json:"formats"`
+	// Layout is what the printed page holds, when it is known: "piano" (piano alone),
+	// "solo-with-piano" (a voice or an instrument above a piano part), or "" (not said). Zeus's
+	// reader is told, so it can say when a part is missing from what it read.
+	Layout string `json:"layout"`
 }
 
 // Handoff is what another app says of a performance it made.
@@ -471,6 +475,9 @@ func (s *Store) wakeUp() {
 }
 
 func (s *Store) add(data []byte, kind string, meta Item) (Record, error) {
+	if _, known := pipeline.Layouts[meta.Layout]; meta.Layout != "" && !known {
+		return Record{}, fmt.Errorf("layout %q is not piano or solo-with-piano (leave it out when it isn't known)", meta.Layout)
+	}
 	if !s.accepts(kind) {
 		return Record{}, fmt.Errorf("the pipeline can't read a .%s file (it takes .%s)", kind, strings.Join(s.Accepts, ", ."))
 	}
@@ -497,6 +504,7 @@ func (s *Store) add(data []byte, kind string, meta Item) (Record, error) {
 	rec := &Record{ID: id, Title: cut(meta.Title, "Untitled", 120), Composer: s.composer(meta.Composer), Detail: meta.Detail,
 		Source: source, Ref: opt(meta.Ref), Page: opt(meta.Page), Licence: opt(meta.Licence), Input: kind, State: Queued,
 		Added: s.now()}
+	rec.Layout = meta.Layout
 	s.items[id] = rec
 	if err := s.save(); err != nil {
 		delete(s.items, id)
@@ -699,7 +707,7 @@ func (s *Store) Refresh(id string, style *string, tempoScale *float64, pianoPart
 // Reimport makes a new score from the file this one was made from, with the same source details:
 // a fresh reading and performance (the pipeline improved), without the source being reachable.
 // The old score stays until it's removed.
-func (s *Store) Reimport(id string) (Record, error) {
+func (s *Store) Reimport(id string, layout *string) (Record, error) {
 	r, found := s.Get(id)
 	if !found || r.Source == "saxy" || r.Input == "" || r.Input == "mid" {
 		return Record{}, errors.New("only a score the piano sent to the pipeline can be imported again")
@@ -708,8 +716,12 @@ func (s *Store) Reimport(id string) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
+	was := r.Layout
+	if layout != nil { // read again as something else: the page was described wrongly, or not at all
+		was = *layout
+	}
 	return s.add(data, r.Input, Item{Title: r.Title, Composer: r.Composer, Detail: r.Detail, Source: r.Source,
-		Ref: val(r.Ref), Page: val(r.Page), Licence: val(r.Licence)})
+		Ref: val(r.Ref), Page: val(r.Page), Licence: val(r.Licence), Layout: was})
 }
 
 // Remove forgets a score, with the file it was made from and everything made of it.
