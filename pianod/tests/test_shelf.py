@@ -141,3 +141,76 @@ def test_openscore_composer_dates_and_initials_file_people_properly():
     chopin = shelf.place({"source": "mutopia", "ref": "9", "title": "Nocturne", "composer": "F. F. Chopin",
                           "composer_dates": "1810–1849", "era": "classical"})        # Mutopia's tag for the piece
     assert chopin["composer"] == "Frédéric Chopin" and chopin["era"] == "romantic"
+
+
+# --- one composer, one name ---------------------------------------------------------------
+
+def _p(composer, dates=None, source="mutopia", **more):
+    return shelf.place({"source": source, "ref": "r", "title": "Piece", "composer": composer,
+                        "composer_dates": dates, **more})
+
+
+@pytest.mark.parametrize("spelt, dates, name, shown", [
+    ("C. Czerny", "1791–1857", "Carl Czerny", "1791–1857"),                  # initials: family + first letter
+    ("C. L. Hanon", "1819-1900", "Charles-Louis Hanon", "1819–1900"),        # the source's hyphen tidied
+    ("J. F. F. Burgmüller", "1806–1874", "Friedrich Burgmüller", "1806–1874"),   # known by his second name
+    ("F. Mendelssohn-Bartholdy", "1809–1847", "Felix Mendelssohn", "1809–1847"),  # the library's composer
+    ("C.-V. Alkan", "1813–1888", "Charles-Valentin Alkan", "1813–1888"),
+    ("J. Strauss Jr.", "1825–1899", "Johann Strauss II", "1825–1899"),
+    ("L. Streabbog (J. L. Gobbaerts)", "1835–1886", "Louis Streabbog", "1835–1886"),
+    ("Guy d’ Hardelot", None, "Guy d’Hardelot", "1858–1936"),
+    ("Clara Schumann", None, "Clara Schumann", "1819–1896"),                 # and not Robert
+    ("Fanny Hensel", None, "Fanny Hensel", "1805–1847"),
+    ("Augusta Mary Anne Holmès", None, "Augusta Holmès", "1847–1903"),
+])
+def test_a_composer_has_one_name_however_a_source_spells_them(spelt, dates, name, shown):
+    got = _p(spelt, dates)
+    assert (got["composer"], got["dates"]) == (name, shown)
+    assert got["composer_raw"] == spelt                                       # what the source said is kept
+
+
+def test_the_same_person_from_two_sources_is_one_shelf():
+    assert _p("S. Joplin", "1868–1917")["composer_slug"] == _p("Scott Joplin", "1868–1917", "openscore")["composer_slug"]
+    assert _p("Clara Schumann")["era"] == "romantic" and _p("Fanny Hensel")["era"] == "romantic"
+    assert _p("Clara Schumann")["composer_slug"] != _p("Schumann, Robert")["composer_slug"]
+
+
+def test_initials_only_match_one_person_born_that_year():
+    assert _p("C. Czerny", "1900–1950")["composer"] == "C. Czerny"            # another Czerny altogether
+    assert _p("R. Kumar", "1988–")["composer"] == "R. Kumar"                  # nobody we know: left as given
+    assert _p("Kruetzer", "?–?")["dates"] == ""                               # a source's "don't know" isn't dates
+
+
+def test_initials_join_the_full_name_another_source_gave():
+    """Nobody's table knows Zed Example; one source spells him out, another gives initials."""
+    items = [_p("Zed Quincy Example", "1850–1900", "openscore"), _p("Z. Q. Example", "1850–1900"),
+             _p("Z. Example", None), _p("Y. Example", "1850–1900"), _p("Z. Example", "1700–1750")]
+    names = [i["composer"] for i in shelf.merge(items)]
+    assert names == ["Zed Quincy Example"] * 3 + ["Y. Example", "Z. Example"]
+    merged = shelf.merge(items)
+    assert merged[1]["composer_slug"] == merged[0]["composer_slug"] and merged[2]["dates"] == "1850–1900"
+    assert merged[2]["era"] == "romantic"
+    assert shelf.merge(merged) == merged                                      # and again changes nothing
+    two = [_p("Zed Example", "1850–1900", "openscore"), _p("Zoe Example", "1850–1900", "openscore"), _p("Z. Example")]
+    assert shelf.merge(two)[2]["composer"] == "Z. Example"                    # two fit: neither
+
+
+def test_a_shelf_gathered_before_is_filed_again_on_start(tmp_path):
+    """A list kept on disk under an old spelling is tidied when pianod starts, without asking the sources."""
+    old = {**_p("R. Kumar", "1988–"), "composer": "S. Joplin", "composer_raw": "S. Joplin", "composer_slug": "s-joplin",
+           "composer_dates": "1868–1917"}
+    legacy = {k: v for k, v in _p("C. Czerny", "1791–1857").items() if k != "composer_raw"}   # before composer_raw
+    legacy["composer"] = "C. Czerny"
+    (tmp_path / "scores").mkdir()
+    (tmp_path / "scores" / "shelf.json").write_text(json.dumps({"items": [old, legacy], "sources": {}}))
+    sh = shelf.Shelf(str(tmp_path), {})
+    assert [i["composer"] for i in sh.items] == ["Scott Joplin", "Carl Czerny"]
+
+
+def test_composers_sort_by_family_name_not_a_suffix(tmp_path):
+    plugins = {"m": Fake("m", [{"ref": "1", "title": "Waltz", "composer": "J. Strauss Jr.", "composer_dates": "1825–1899"},
+                               {"ref": "2", "title": "March", "composer": "J. P. Sousa", "composer_dates": "1854–1932"},
+                               {"ref": "3", "title": "Song", "composer": "Robert Franz", "composer_dates": "1815–1892"}])}
+    sh = shelf.Shelf(str(tmp_path), plugins)
+    sh.refresh()
+    assert [n["name"] for n in sh.browse(["romantic"])["nodes"]] == ["Robert Franz", "John Philip Sousa", "Johann Strauss II"]

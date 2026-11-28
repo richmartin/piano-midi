@@ -19,7 +19,7 @@ import re
 import threading
 import time
 
-from . import catalogue, catalogue_data, sources, store
+from . import catalogue, catalogue_data, shelf_data, sources, store
 
 LOG = logging.getLogger("pianod")
 REFRESH = 7 * 24 * 3600
@@ -66,22 +66,89 @@ def _born(dates: str | None) -> int | None:
     return int(m.group(1)) if m else None
 
 
+_PEOPLE = {catalogue._key(n): (n, b, d) for n, b, d in shelf_data.PEOPLE}
+_SPELLINGS = {catalogue._key(k): v for k, v in shelf_data.SPELLINGS.items()}
+_SUFFIX = {"ii", "iii", "jr", "sr"}
+
+
+def _family(name: str) -> str:
+    """The family name's key: the last word that isn't "II" or "Jr."."""
+    words = [w for w in name.split() if catalogue._key(w) not in _SUFFIX] or name.split() or [""]
+    return catalogue._key(words[-1])
+
+
+def _initials(name: str) -> str | None:
+    """"C. Czerny" -> "C", "J. F. F. Burgmüller" -> "JFF"; None for a name that is spelt out."""
+    m = re.fullmatch(r"((?:[^\W\d_]\.[\s-]*)+)(\S.*)", name.strip())
+    return "".join(re.findall(r"[^\W\d_]", m.group(1))).upper() if m else None
+
+
+def _fits(name: str, born: int | None, full: str, full_born: int | None) -> bool:
+    """Could the initials spelling `name` be the person spelt out as `full`? Family name and first
+    letter agree, and so do the birth years where both are known."""
+    letters = _initials(name)
+    if not letters or _initials(full) or _family(name) != _family(full):
+        return False
+    if catalogue.ascii_fold(full.strip())[:1].upper() != catalogue.ascii_fold(letters)[:1]:
+        return False
+    return not (born and full_born and born != full_born)
+
+
+def _one(name: str, born: int | None, people) -> tuple | None:
+    """The only one of people [(name, born, ...)] the initials could be, or None."""
+    hits = [p for p in people if _fits(name, born, p[0], p[1])]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _dates(born: int | None, died: int | None, given: str | None) -> str:
+    if born and died:
+        return f"{born}–{died}"
+    given = re.sub(r"\s*-\s*", "–", (given or "").strip())
+    return given if re.search(r"\d", given) else ""
+
+
 def place(item: dict) -> dict:
-    """A source's item, filed: its composer as the library knows them, its period and its shelf."""
-    slug = catalogue.find_composer(item.get("composer") or "") \
-        or catalogue.find_composer_by_initials(item.get("composer") or "")       # Mutopia's "F. F. Chopin"
-    if slug:
+    """A source's item, filed: its composer under one name however the source spells them, its
+    period and its shelf. What the source said is kept as "composer_raw", so a kept list can be
+    filed again when the names here improve."""
+    raw = " ".join((item.get("composer_raw") or item.get("composer") or "Unknown composer").split())
+    spelt = _SPELLINGS.get(catalogue._key(raw), raw)
+    given_born = _born(item.get("composer_dates"))
+    slug = None if catalogue._key(spelt) in _PEOPLE else \
+        catalogue.find_composer(spelt) or catalogue.find_composer_by_initials(spelt)      # Mutopia's "F. F. Chopin"
+    if slug and slug != catalogue.UNKNOWN:
         info = catalogue_data.COMPOSERS[slug]
         name, born, died, era = info["name"], info.get("born"), info.get("died"), info.get("era")
     else:
-        name = " ".join((item.get("composer") or "Unknown composer").split())
-        slug, born, died, era = _slug(name), _born(item.get("composer_dates")), None, None
-    dates = f"{born}–{died}" if born and died else item.get("composer_dates") or ""
-    return {**item, "composer": name, "composer_slug": slug, "dates": dates,
+        person = _PEOPLE.get(catalogue._key(spelt)) or _one(spelt, given_born, _PEOPLE.values())
+        name, born, died = person or (spelt, given_born, None)
+        slug, era = _slug(name), None
+    return {**item, "composer": name, "composer_raw": raw, "composer_slug": slug,
+            "dates": _dates(born, died, item.get("composer_dates")),
             # a composer has one shelf: what the library knows, else their birth year, else the source's word
             "era": era or (era_of(born) if born else item.get("era") or "other"),
             "group": item.get("group") or genre_of(item.get("title") or ""),
             "exact": bool(sources.PLUGINS[item["source"]].exact) if item.get("source") in sources.PLUGINS else False}
+
+
+def merge(items: list[dict]) -> list[dict]:
+    """Across the sources: a composer one source gives by initials joins the same person another
+    spells out ("S. Joplin" and "Scott Joplin"), when exactly one fits."""
+    full = {}
+    for i in items:
+        if not _initials(i["composer"]):
+            known = full.get(i["composer_slug"])
+            if not known or (not known[1] and _born(i["dates"])):
+                full[i["composer_slug"]] = (i["composer"], _born(i["dates"]), i)
+    out = []
+    for i in items:
+        hit = _one(i["composer"], _born(i["dates"]), full.values()) if _initials(i["composer"]) else None
+        if hit:
+            as_ = hit[2]
+            i = {**i, "composer": as_["composer"], "composer_slug": as_["composer_slug"],
+                 "dates": as_["dates"] or i["dates"], "era": as_["era"]}
+        out.append(i)
+    return out
 
 
 class Shelf:
@@ -93,7 +160,8 @@ class Shelf:
         self.lock = threading.Lock()
         self.busy = False
         data = store.read_json(self.path, {})
-        self.items: list[dict] = data.get("items") or []
+        # filed again on every start: the names improve without asking the sources again
+        self.items: list[dict] = merge([place(i) for i in data.get("items") or []])
         self.status: dict = data.get("sources") or {}       # name -> {at, count, error}
 
     # --- gathering ----------------------------------------------------------------------
@@ -124,7 +192,7 @@ class Shelf:
                     continue
                 placed = [place({**it, "source": name}) for it in found if it.get("ref") and it.get("title")]
                 with self.lock:
-                    self.items = [i for i in self.items if i["source"] != name] + placed
+                    self.items = merge([i for i in self.items if i["source"] != name] + placed)
                     self.status[name] = {"at": self.now(), "count": len(placed), "error": None}
                     store.write_json(self.path, {"items": self.items, "sources": self.status})
             with self.lock:
@@ -166,7 +234,7 @@ class Shelf:
             for i in items:
                 by.setdefault(i["composer_slug"], []).append(i)
             nodes = [{"slug": s, "name": v[0]["composer"], "sub": v[0]["dates"], "count": len(v)} for s, v in by.items()]
-            nodes.sort(key=lambda n: catalogue.ascii_fold(n["name"].split()[-1]).lower())
+            nodes.sort(key=lambda n: (_family(n["name"]), n["name"]))
             return {"path": crumbs, "nodes": nodes, "items": shown}
         items = [i for i in items if i["composer_slug"] == path[1]]
         if not items:
