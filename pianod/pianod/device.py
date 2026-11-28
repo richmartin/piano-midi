@@ -169,6 +169,7 @@ class Link:
         self.player.stop()
         self.player.load([], 0.0, "")
         self.piece, self.all, self.piece_hands, self.hands = None, [], [], None
+        self.queue_state = {k: v for k, v in self.queue_state.items() if k == "works"}   # nothing of the server's is on
 
     def _events(self) -> list:
         return [e for e, staff in self.all if self.hands is None or not staff or staff in self.hands]
