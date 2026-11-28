@@ -26,6 +26,7 @@ def d(tmp_path, monkeypatch):
     tiny_piece(str(tmp_path / "midi-files" / "file-id-000001.mid"), 60)
     tiny_piece(str(tmp_path / "midi-files" / "file-id-000002.mid"), 62)
     monkeypatch.setattr(daemon, "DATA", str(tmp_path))
+    monkeypatch.setattr(daemon, "SERVER_URL", "http://127.0.0.1:9")      # no test asks the real librarian
     return daemon.Pianod(out=CollectOut(), midi_in=None)
 
 
@@ -89,8 +90,8 @@ def test_play_composer_runs_the_queue_to_the_end(d):
     assert wait_for(lambda: not d.player.playing and d.index == 1
                     and len([s for s in d.out.sent if s[0] == "on"]) == 2)
     ons = [s for s in d.out.sent if s[0] == "on"]
-    # A flat file fits to the middle of the piano (sensor 62), sent as 57 by the default curve.
-    assert sorted(ons) == [("on", 60, 57), ("on", 62, 57)]
+    # Its notes are velocity 100 of MIDI's 127: that far up what the piano can play (sent 12 to 100).
+    assert sorted(ons) == [("on", 60, 81), ("on", 62, 81)]
     st = d.state()
     assert st["title"] == d.queue[-1]["title"]
 

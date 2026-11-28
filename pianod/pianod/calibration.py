@@ -42,6 +42,8 @@ DEFAULTS = {
 }
 L_CC = 0.048                   # pedals, unless measured: assumed to move like the dampers
 MIN_VELOCITY = 12              # every key sounded at 12 when held long enough
+TOP_VELOCITY = 100             # sent harder than this, the piano plays no louder (measured, and
+                               # again over 110,000 observed notes: the sensors stop at about 88)
 
 
 class Sent(NamedTuple):
@@ -84,6 +86,37 @@ class Calibration:
             v = max(v, iv * p["sv_p"] + p["mv_p"])
             floor = p.get("v_min_p", MIN_VELOCITY)
         return max(floor, min(127, round(v)))
+
+    # --- what the music asks for ------------------------------------------------------------
+    def playable(self) -> tuple[float, float]:
+        """The loudness this piano can play, in its sensors' units: from the softest strike that
+        sounds to where striking harder gives no more. Each key's own ends come from its
+        calibration (the velocity that just sounds, and the one past which it gets no louder);
+        the range is the one nearly every key can cover, so a velocity means the same loudness
+        from the bottom of the keyboard to the top and one odd key doesn't move it for the rest."""
+        ps = list(self.keys.values()) or [DEFAULTS]
+        floors = sorted((MIN_VELOCITY - p["mv"]) / p["sv"] for p in ps)
+        tops = sorted((TOP_VELOCITY - p["mv"]) / p["sv"] for p in ps)
+        return floors[min(len(floors) - 1, len(floors) * 9 // 10)], tops[len(tops) // 10]
+
+    def standard(self, volume: int) -> Callable[[int], float]:
+        """Stage one of the model: a velocity as MIDI means it (1 softest, 127 loudest) -> the
+        loudness wanted of this piano, in its sensors' units.
+
+        The volume comes first, as a factor on the velocity (8 is as written, 1 is silence): turned
+        down, a piece is the same piece played softer. Then the scale is laid straight onto what
+        the piano can play (playable). Nothing is fitted to the piece: what a score's dynamics
+        mean is the music's business, and a recording of unknown scale is put right by the server
+        before it is sent to any instrument."""
+        floor, top = self.playable()
+        factor = (max(1, min(11, volume)) - 1) / 7
+
+        def loudness(v: int) -> float:
+            if factor == 0:
+                return 0.0
+            return floor + (top - floor) * min(127.0, v * factor) / 127
+
+        return loudness
 
     def l_on(self, key: int, ov: int, pedal: bool = False) -> float:
         p = self._p(key)
@@ -172,29 +205,16 @@ def load(path: str) -> Calibration:
 
 
 def file_loudness(events: list[Event], volume: int, fit: bool = True) -> Callable[[int], float]:
-    """Stage one of the model: this file's velocities -> sensor velocity wanted, at this volume.
-
-    The library's files come from everywhere (converted rolls, modern recordings), so their
-    velocities mean nothing in particular. Fit the file's own middle spread (5th-95th percentile)
-    onto a usable span of the piano, never stretching more than 2x, so a quiet file stops sinking
-    onto the floor and a flat one plays at a moderate level. With fit=False (our own takes,
-    already in sensor units) the velocities are used as they are. Volume 8 is that as is; volume
-    moves loudness above the floor in proportion; volume 1 is silence.
-    """
-    FLOOR, CENTRE, SPAN, MAX_STRETCH = 33.0, 62.0, 45.0, 2.0
-    vs = sorted(e.b for e in events if e.kind == "on")
-    if not vs:
-        return lambda v: 0.0
-    lo, hi = vs[len(vs) * 5 // 100], vs[min(len(vs) - 1, len(vs) * 95 // 100)]
-    stretch = min(MAX_STRETCH, SPAN / (hi - lo)) if hi > lo else 0.0
-    mid = (lo + hi) / 2
+    """Loudness for a take recorded at this piano: its velocities are already in the sensors'
+    units and are used as they are; the volume moves them above the floor in proportion (8 is as
+    played, 1 is silence). `fit` is no longer honoured: pieces from the server go through
+    Calibration.standard instead (the player chooses)."""
+    FLOOR = 33.0
     factor = (max(1, min(11, volume)) - 1) / 7
 
     def loudness(v: int) -> float:
         if factor == 0:
             return 0.0
-        fitted = v if not fit else CENTRE + (v - mid) * stretch
-        fitted = max(FLOOR, min(120.0, fitted))
-        return max(1.0, FLOOR + (fitted - FLOOR) * factor)
+        return max(1.0, FLOOR + (max(FLOOR, min(120.0, v)) - FLOOR) * factor)
 
     return loudness

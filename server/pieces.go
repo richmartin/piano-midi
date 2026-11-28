@@ -72,6 +72,12 @@ func (p *pieces) Events(id string) ([]music.Event, []int, float64, error) {
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("%q can't be played: %v", id, err)
 	}
+	if !strings.HasPrefix(id, "score-") {
+		// a recording's velocities are of no particular scale: put on MIDI's own before any
+		// instrument gets them (music.Normalise). A score's, and a performance another app handed
+		// over, are meant as they are.
+		ev = music.Normalise(ev)
+	}
 	// the last thing that happens, not the end of the file: some files run on for minutes of silence
 	return ev, nil, round2(music.Duration(ev)), nil
 }

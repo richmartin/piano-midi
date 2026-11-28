@@ -366,7 +366,10 @@ class Pianod:
                 raise
         ids = set(req.get("ids") or [req.get("id")])
         LOG.info("%s: catching up with the library for %s", cmd, ", ".join(map(str, ids)))
-        self.lib.sync(SERVER_URL, only=ids)
+        try:
+            self.lib.sync(SERVER_URL, only=ids)
+        except OSError as e:                     # the librarian can't be asked: the work is still not here
+            LOG.warning("couldn't catch up with the library: %s", e)
         return self._handle(cmd, req)
 
     def _companion(self, req):

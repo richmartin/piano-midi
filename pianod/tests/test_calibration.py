@@ -1,8 +1,9 @@
+import pytest
 import json
 import time
 
 from pianod import calibration
-from pianod.calibration import DEFAULTS, LEAD, Calibration, file_loudness
+from pianod.calibration import DEFAULTS, LEAD, MIN_VELOCITY, TOP_VELOCITY, Calibration, file_loudness
 from pianod.looper import Looper
 from pianod.midiio import CollectOut
 from pianod.player import Player
@@ -130,26 +131,58 @@ class TestPedal:
         assert cal.velocity(60, 40, pedal=True) == cal.velocity(60, 40)
 
 
-class TestFileLoudness:
-    def test_a_quiet_file_is_lifted_off_the_floor(self):
-        ev = notes(*[(60, i, i + 0.5, 30 + i % 15) for i in range(40)])
-        loud = file_loudness(ev, 8)
-        assert loud(30) < loud(37) < loud(44)
-        assert loud(30) > 33 + 5                             # not sunk onto the floor
+class TestStandardVelocity:
+    """A velocity means what MIDI says it means (1 the softest, 127 the loudest); the volume is a
+    factor on it; and only then is it this piano's business: onto the range its keys can play."""
 
-    def test_a_flat_file_plays_at_the_middle(self):
-        loud = file_loudness(notes((60, 0, 1, 100), (62, 1, 2, 100)), 8)
-        assert loud(100) == 62
+    def test_the_whole_scale_lands_on_what_the_piano_can_play(self):
+        cal = Calibration()
+        floor, top = cal.playable()
+        loud = cal.standard(8)                               # volume 8: as written
+        assert loud(1) == pytest.approx(floor, abs=0.5) and loud(127) == pytest.approx(top)
+        assert loud(64) == pytest.approx(floor + (top - floor) * 64 / 127)
+        # the softest velocity still sounds, the loudest asks for no more than the piano has
+        assert cal.velocity(60, loud(1)) >= MIN_VELOCITY and cal.velocity(60, loud(127)) <= TOP_VELOCITY
 
-    def test_volume_scales_above_the_floor_and_1_is_silence(self):
-        ev = notes((60, 0, 1, 100))
-        assert file_loudness(ev, 1)(100) == 0
-        assert file_loudness(ev, 4)(100) < file_loudness(ev, 8)(100) < file_loudness(ev, 11)(100)
-        assert file_loudness(ev, 2)(100) > 33
+    def test_a_quiet_piece_stays_quiet(self):
+        """Zeus's "Gute Nacht" opens at 40-62 (marked p). It was once re-centred and stretched to
+        the piano's ceiling; now it sits in the lower half of what the piano can play."""
+        cal = Calibration()
+        floor, top = cal.playable()
+        loud = cal.standard(8)
+        assert loud(49) < floor + (top - floor) * 0.4 and loud(62) < floor + (top - floor) * 0.5
+        assert loud(40) < loud(49) < loud(62)                # and its own shape is kept, not stretched
+        assert loud(62) - loud(40) == pytest.approx((top - floor) * 22 / 127)
 
-    def test_takes_are_not_fitted(self):
+    def test_volume_is_a_factor_on_the_velocity_before_the_piano(self):
+        cal = Calibration()
+        floor, top = cal.playable()
+        assert cal.standard(1)(100) == 0                     # volume 1 is silence
+        assert cal.standard(4)(100) < cal.standard(8)(100) < cal.standard(11)(100)
+        assert cal.standard(4)(100) == pytest.approx(cal.standard(8)(100 * 3 / 7))   # the same as a softer note
+        assert cal.standard(11)(127) == pytest.approx(top)   # louder than the scale's top is the top
+        assert cal.standard(2)(1) >= floor                   # however soft, it is asked to sound
+
+    def test_the_playable_range_comes_from_the_keys_calibration(self):
+        soft = {"sv": 1.5, "mv": -40.0}                     # needs more to sound, and has less at the top
+        even = Calibration({k: dict(soft) for k in range(21, 109)})
+        floor, top = even.playable()
+        assert floor == pytest.approx((MIN_VELOCITY + 40) / 1.5) and top == pytest.approx((TOP_VELOCITY + 40) / 1.5)
+        # one odd key doesn't move the range every other key plays in
+        odd = Calibration({**{k: dict(soft) for k in range(21, 109)}, 60: {"sv": 3.0, "mv": -150.0}})
+        assert odd.playable() == pytest.approx(even.playable(), abs=0.5)
+
+
+class TestTakes:
+    def test_takes_are_not_mapped(self):
+        """A take recorded at this piano is already in its sensors' units."""
         loud = file_loudness(notes((60, 0, 1, 90), (62, 1, 2, 90)), 8, fit=False)
         assert loud(90) == 90
+
+    def test_volume_still_moves_a_take(self):
+        ev = notes((60, 0, 1, 90))
+        assert file_loudness(ev, 1, fit=False)(90) == 0
+        assert file_loudness(ev, 4, fit=False)(90) < file_loudness(ev, 8, fit=False)(90)
 
 
 class TestLoad:

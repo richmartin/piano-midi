@@ -97,7 +97,7 @@ class Player:
         self.speed = 1.0                    # 1 = as written
         self.title = ""
         self.volume = 8
-        self.fit = True                     # fit the file's velocities to the piano (not takes)
+        self.fit = True                     # velocities are MIDI's (a piece); False: the piano's own (a take)
         self.playing = False
         self._pos = 0.0                     # the playhead while paused
         self._started = 0.0                 # clock() at (virtual) position zero while playing
@@ -125,7 +125,9 @@ class Player:
         events = shape(self.events, self.transpose, self.speed)
         if self.cal is None:
             return events
-        return self.cal.render(events, file_loudness(events, self.volume, self.fit))
+        # a piece's velocities are MIDI's, laid onto what this piano can play; a take's are the piano's own
+        loudness = self.cal.standard(self.volume) if self.fit else file_loudness(events, self.volume, False)
+        return self.cal.render(events, loudness)
 
     @property
     def _span(self) -> float:
