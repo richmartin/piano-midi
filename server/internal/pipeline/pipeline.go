@@ -93,6 +93,16 @@ type Reading struct {
 	// it says (Zeus reads them; never guessed). They name a score nobody named when bringing it.
 	Title    string `json:"title,omitempty"`
 	Composer string `json:"composer,omitempty"`
+	// Parts is how each part came out, when the reader says: the piano is judged on the parts
+	// it plays, not on a solo line above them that was read less well.
+	Parts []PartRead `json:"parts,omitempty"`
+}
+
+// PartRead is how well one part of a page was read.
+type PartRead struct {
+	ID       string  `json:"id"`
+	Measures float64 `json:"measures"`
+	Low      float64 `json:"low"`
 }
 
 // Layouts is what a printed page can be said to hold, and the hint Zeus's reader is given for
@@ -685,11 +695,9 @@ func (p *Pipeline) musicxml(path, kind string, job *Job, workdir string, end tim
 		}
 		score, _ = read["musicxml"].(string)
 		q, _ := read["quality"].(map[string]any)
-		if bars := numOr(q, "measures", 0); bars != 0 && numOr(q, "low", 0)/bars > doubtful {
-			job.Warning = "doubtful reading: some bars may be wrong"
-		}
+		job.Warning = "" // decided once the parts the piano plays are known (below)
 		job.Reading = &Reading{Measures: q["measures"], Low: q["low"], Pages: read["pages"], Notes: notesOf(read),
-			Title: text(read["title"]), Composer: text(read["composer"])}
+			Title: text(read["title"]), Composer: text(read["composer"]), Parts: partsRead(q)}
 		if err := p.keepReading(read, id, workdir); err != nil {
 			return "", err
 		}
@@ -753,6 +761,11 @@ func (p *Pipeline) Convert(path, kind string, job *Job, workdir string) (Result,
 		}
 	}
 	job.PianoParts = chosen
+	if doubted(job.Reading, chosen) {
+		job.Warning = "doubtful reading: some bars may be wrong"
+	} else if strings.HasPrefix(job.Warning, "doubtful reading") {
+		job.Warning = ""
+	}
 	style := Styles[0]
 	if has(Styles, job.Style) {
 		style = job.Style
@@ -845,4 +858,36 @@ func WithComposer(score, name string) string {
 		return score[:at[0]] + "<identification>" + creator + "</identification>" + score[at[0]:]
 	}
 	return score
+}
+
+// partsRead is the reader's own account of each part (quality.parts[]), when it gives one.
+func partsRead(q map[string]any) []PartRead {
+	list, _ := q["parts"].([]any)
+	var out []PartRead
+	for _, v := range list {
+		if m, ok := v.(map[string]any); ok && text(m["id"]) != "" {
+			out = append(out, PartRead{ID: text(m["id"]), Measures: numOr(m, "measures", 0), Low: numOr(m, "low", 0)})
+		}
+	}
+	return out
+}
+
+// doubted says whether enough of what the piano plays was read with little confidence to say so.
+// Where the reader accounts for each part, only the parts the piano plays count: a violin line
+// that was read poorly above a piano part that was read well is no doubt about the piano's notes.
+func doubted(r *Reading, playing []string) bool {
+	if r == nil {
+		return false
+	}
+	bars, low := 0.0, 0.0
+	for _, p := range r.Parts {
+		if has(playing, p.ID) {
+			bars, low = bars+p.Measures, low+p.Low
+		}
+	}
+	if bars == 0 { // no account by part: the page as a whole
+		bars, _ = num(r.Measures)
+		low, _ = num(r.Low)
+	}
+	return bars != 0 && low/bars > doubtful
 }

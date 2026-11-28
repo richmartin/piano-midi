@@ -694,3 +694,19 @@ func TestAScoreThatNamesNobodyIsToldItsComposer(t *testing.T) {
 		t.Fatalf("perform was sent %s", body)
 	}
 }
+
+func TestAPageIsDoubtedOnThePartsThePianoPlays(t *testing.T) {
+	// The Rieding once its violin line is read: 14 of the violin's 84 bars are left silent, every
+	// bar of the piano part is sound. That is no doubt about what the piano plays.
+	violinAndPiano := &Reading{Measures: 168.0, Low: 14.0, Parts: []PartRead{{"P2", 84, 14}, {"P1", 84, 0}}}
+	if doubted(violinAndPiano, []string{"P1"}) {
+		t.Fatal("the piano's own part was read well, yet the reading is called doubtful")
+	}
+	if !doubted(violinAndPiano, []string{"P2"}) {
+		t.Fatal("playing the violin part, its unread bars count")
+	}
+	whole := &Reading{Measures: 106.0, Low: 20.0} // no account by part: the page as a whole
+	if !doubted(whole, []string{"P1"}) || doubted(&Reading{Measures: 106.0, Low: 6.0}, []string{"P1"}) || doubted(nil, nil) {
+		t.Fatal("judged on the whole page when the reader gives no account by part")
+	}
+}
