@@ -68,3 +68,15 @@ def test_refusals_come_with_their_code_and_words():
         bars.ask("preview", musicxml=SCORE, part="P1", n="1", staves=["E5/h", "D3/w"])
     with pytest.raises(OSError, match="bar editor failed"):                   # a request it can't take is pianod's fault
         bars.ask("measure", musicxml=SCORE, part="P1", n="1", bar="1")
+
+
+def test_a_bar_says_what_a_rewrite_would_take_from_it():
+    """The gate for piano music (scores.bar_write refuses a bar that would lose a voice)."""
+    plain = bars.ask("measure", musicxml=SCORE, part="P1", n="1")
+    assert not plain.get("loses")
+    second = ("<backup><duration>4</duration></backup><note><pitch><step>A</step><octave>4</octave></pitch>"
+              "<duration>4</duration><voice>3</voice><type>whole</type><staff>1</staff></note>")
+    two = SCORE.replace('<measure number="1">' + note("D", 5, 1), '<measure number="1">' + note("D", 5, 1) + second)
+    assert two != SCORE
+    loses = bars.ask("measure", musicxml=two, part="P1", n="1")["loses"]
+    assert {"what": "voice", "staff": 1, "count": 1} in loses

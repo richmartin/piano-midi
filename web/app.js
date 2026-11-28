@@ -835,7 +835,7 @@ const sheet = (() => {
     } catch { box.innerHTML = `<p class="pencil-quiet">The bar could not be drawn.</p>`; }
   }
 
-  const LOSES = { slurs: "slurs", "grace notes": "grace notes", articulations: "articulations", ornaments: "ornaments", fingerings: "fingerings", lyrics: "words", beams: "its beaming" };
+  const LOSES = { lyrics: "words" };          // barpencil's own words (slurs, grace notes, fermatas…) are shown as they are
   async function pencil(part, n) {
     if (!cur || !part || document.querySelector("dialog.pencil")) return;
     const mine = cur, id = cur.id;
