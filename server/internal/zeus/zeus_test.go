@@ -1,10 +1,12 @@
 package zeus
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -107,5 +109,74 @@ func TestReadyNeedsBothTheAddressAndTheToken(t *testing.T) {
 	var none *Client
 	if none.Ready() || (&Client{URL: "http://zeus"}).Ready() || (&Client{Token: "t"}).Ready() || !(&Client{URL: "http://zeus", Token: "t"}).Ready() {
 		t.Fatal("Ready is wrong")
+	}
+}
+
+func TestChatAsksForJSONToASchemaAndGivesBackTheText(t *testing.T) {
+	var sent map[string]any
+	var got *http.Request
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		got, sent = r, nil
+		if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+			t.Error(err)
+		}
+		io.WriteString(w, `{"text":"{\"a\":1}","model":"some-model"}`)
+	})
+	temp := 0.4
+	text, err := c.Chat(ChatRequest{Prompt: "the prompt", System: "the system", Schema: map[string]any{"type": "object"},
+		Temperature: &temp}, Interactive)
+	if err != nil || text != `{"a":1}` {
+		t.Fatalf("got %q %v", text, err)
+	}
+	if got.Method != "POST" || got.URL.Path != "/ai/v1/chat" || got.Header.Get("X-Zeus-Priority") != "interactive" ||
+		got.Header.Get("Content-Type") != "application/json" || got.Header.Get("Authorization") != "Bearer t0ken" {
+		t.Fatalf("request was %s %s %v", got.Method, got.URL.Path, got.Header)
+	}
+	want := map[string]any{"prompt": "the prompt", "system": "the system", "json": true,
+		"schema": map[string]any{"type": "object"}, "temperature": 0.4}
+	if !reflect.DeepEqual(sent, want) {
+		t.Fatalf("sent %v", sent)
+	}
+	// plain text: nothing is sent that wasn't asked for (Zeus refuses fields it doesn't know, and
+	// an empty schema would be one to answer to)
+	if _, err := c.Chat(ChatRequest{Prompt: "hello"}, Batch); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(sent, map[string]any{"prompt": "hello"}) || got.Header.Get("X-Zeus-Priority") != "batch" {
+		t.Fatalf("sent %v", sent)
+	}
+}
+
+func TestChatSortsABadAnswer(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		var req struct{ Prompt string }
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		switch req.Prompt {
+		case "refused":
+			w.WriteHeader(400)
+			io.WriteString(w, `{"error":"prompt is required"}`)
+		case "down":
+			w.WriteHeader(503)
+		case "html":
+			io.WriteString(w, `<html>restarting</html>`)
+		}
+	})
+	var refused *Refused
+	if _, err := c.Chat(ChatRequest{Prompt: "refused"}, Interactive); !errors.As(err, &refused) || refused.Status != 400 {
+		t.Fatalf("a 4xx: %v", err)
+	}
+	var out *Outage
+	if _, err := c.Chat(ChatRequest{Prompt: "down"}, Interactive); !errors.As(err, &out) || out.Status != 503 {
+		t.Fatalf("a 5xx: %v", err)
+	}
+	// a 200 that is not Zeus's answer (a proxy's page) is Zeus not answering
+	if _, err := c.Chat(ChatRequest{Prompt: "html"}, Interactive); !errors.As(err, &out) || out.Status != 0 {
+		t.Fatalf("not JSON: %v", err)
+	}
+	if _, err := c.Chat(ChatRequest{Prompt: ""}, Interactive); err == nil || !strings.Contains(err.Error(), "prompt") {
+		t.Fatalf("no prompt: %v", err)
+	}
+	if _, err := c.Chat(ChatRequest{Prompt: "x"}, "soon"); err == nil {
+		t.Fatal("a priority Zeus doesn't know was sent")
 	}
 }

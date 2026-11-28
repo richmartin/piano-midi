@@ -1155,7 +1155,7 @@ function toast(text, bad = false) {
   toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 
-// --- the companion: ask the piano what to play (pianod asks Zeus; nothing AI in the browser) ---
+// --- the companion: ask the piano what to play (the server asks Zeus; nothing AI in the browser) ---
 const chat = (() => {
   const KEY = "piano.companion";
   const panel = $("#chat"), log = $("#chat-log"), form = $("#chat-form"), input = $("#chat-in");
@@ -1178,7 +1178,7 @@ const chat = (() => {
   function render() {
     if (!messages.length) {
       log.innerHTML = `<div class="chat-hello">${ready === false
-        ? "The companion isn't set up yet: pianod needs its token for Zeus, the house's AI service."
+        ? "The companion isn't set up yet: the piano server needs its token for Zeus, the house's AI service."
         : "Tell me a mood, a composer, a question — or that you <em>don't know what you want</em>. I know every piece in the library, your favourites, and what you've played lately."}</div>
         ${ready === false ? "" : `<div class="starters">${STARTERS.map(t => `<button>${esc(t)}</button>`).join("")}</div>`}`;
       log.querySelectorAll(".starters button").forEach(b => (b.onclick = () => send(b.textContent)));
@@ -1207,16 +1207,17 @@ const chat = (() => {
     if (!text || busy) return;
     messages.push({ role: "user", text });
     busy = true; save(); render();
-    let r = null;
-    try {
-      const res = await fetch("api/companion", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: messages.slice(-12).map(m => ({ role: m.role, text: m.text, ids: (m.works || []).map(w => w.id) })) }) });
-      r = await res.json();
-    } catch { r = { ok: false, error: "The piano isn't answering." }; }
+    // What it chooses is played where the page is playing. This device's own sound has to be started
+    // from a tap, and the answer comes long after this one (two calls to Zeus: 10 to 60 seconds).
+    const where = targets.where();
+    targets.arm();
+    const r = await ask("companion", { target: targets.id(),
+      messages: messages.slice(-12).map(m => ({ role: m.role, text: m.text, ids: (m.works || []).map(w => w.id) })) });
     busy = false;
     if (r.ok) {
       messages.push({ role: "assistant", text: r.reply, works: r.works || [], action: r.action });
-      if (r.action === "play") toast("Playing on the piano");
+      if (r.action === "play") toast(`Playing on ${where}`);
+      else if (r.error) toast(r.error, true);                    // it meant to play, and couldn't (the grand is off)
     } else {
       messages.push({ role: "assistant", err: true, text: `Sorry — ${(r.error || "something went wrong").replace(/^the companion is unavailable: /, "")}.` });
     }
@@ -1228,7 +1229,7 @@ const chat = (() => {
     document.body.classList.toggle("chatting", on);
     $("#ask").setAttribute("aria-expanded", String(on));
     if (on) {
-      if (ready === null) api("companion", { probe: 1 }).then(r => { ready = r ? r.ready : null; render(); });
+      if (ready === null) api("companion", { probe: true }).then(r => { ready = r ? r.ready : null; render(); });
       render();
       setTimeout(() => input.focus(), 50);
     }

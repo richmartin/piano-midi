@@ -288,3 +288,36 @@ func TestABrowserThatHasGoneIsForgottenOnceNobodyWatchesIt(t *testing.T) {
 		t.Fatal("still known after everyone left")
 	}
 }
+
+// What was played and for how long is kept elsewhere (the history): it is told every state the
+// pages are told, of every target, and whose device it is.
+func TestOnStateIsToldEveryChangeOfEveryTargetAndWhoseItIs(t *testing.T) {
+	f := newHub(t)
+	type told struct {
+		owner string
+		s     PageState
+	}
+	var got []told
+	f.OnState = func(owner string, s PageState) { got = append(got, told{owner, s}) }
+	f.connect(Grand, "grand", "")
+	done := f.connect("tab-1", "speakers", "anna")
+	if len(got) != 2 || got[0].s.Target != Grand || got[0].owner != "" || got[1].s.Target != "tab-1" || got[1].owner != "anna" {
+		t.Fatalf("on connecting: %+v", got)
+	}
+	got = nil
+	if err := f.Play("tab-1", "anna", []string{"file-id-000002"}, PlayOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].owner != "anna" || got[0].s.ID != "file-id-000002" || !got[0].s.Playing || got[0].s.Len != 90 {
+		t.Fatalf("on playing: %+v", got)
+	}
+	f.now = f.now.Add(10 * time.Second)
+	f.report("tab-1", "anna", State{Piece: sp("file-id-000002"), Playing: true, Pos: 10, Duration: 90})
+	if len(got) != 2 || got[1].s.Pos != 10 {
+		t.Fatalf("on a report: %+v", got)
+	}
+	done() // the tab closes: what was playing there is over, and that is told too
+	if last := got[len(got)-1]; last.owner != "anna" || last.s.Playing || last.s.ID != "" || last.s.Ready {
+		t.Fatalf("on leaving: %+v", last)
+	}
+}

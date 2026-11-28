@@ -94,6 +94,10 @@ func newServer(ctx context.Context, dataDir, libraryDir string, z *zeus.Client) 
 	for name, c := range s.content() {
 		s.commands[name] = c
 	}
+	s.ask = newAsking(dataDir, z, s.hub)
+	for name, c := range s.companion() {
+		s.commands[name] = c
+	}
 	go s.scores.Run(ctx)
 	go s.shelf.Run(ctx)
 	return s, nil
@@ -236,4 +240,5 @@ func main() {
 	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = hs.Shutdown(shut)
+	srv.ask.history.Flush() // what is playing as the server stops is a listen too
 }

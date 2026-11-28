@@ -101,16 +101,19 @@ now per target, plus `target` and `ready`.
 Commands that are not about a target (`scores`, `score_sheet`, `score_bar`, `shelf`, …) are the
 same as they were on pianod; their fields are in the handlers and their tests.
 
-## Where things stand (2026-11-28)
+## Where things stand (2026-11-28, evening)
 
-- **Stage 1, done and deployed:** the server (library, bookshelf, scores, bar editor, play hub) on
-  murdoch, port 8630, family SSO configured; the page chooses a target and can itself be one.
-- **Stage 2a, done, not on the Pi yet:** pianod connects to the server as the grand
-  (`pianod/pianod/device.py`; `PIANO_HUB`, `PIANO_DEVICE_TOKEN`). It still carries its old library,
-  queue, scores and bookshelf beside that, so the panel works as before; a piece chosen at the piano
-  takes the piano back from the server, and the server is told.
-- **Stage 2b, to do:** take the library, queue, scores, bookshelf, Zeus pipeline, bar editor and
-  companion out of pianod; the panel becomes a control surface onto the server for this piano.
-- **Stage 3, to do:** the companion ("Ask the piano"), history and observation on the server; the
-  piano's own keys echoed to the page; Saxy's live band through the server; move the scores and
-  favourites kept on the Pi; stop regenerate_library.py publishing the old static player.
+- **The server** is deployed on murdoch (port 8630) and public behind family SSO at
+  piano.fam-mart.in through the fleet's Cloudflare tunnel: library, bookshelf, scores, bar editor,
+  the play hub, "Ask the piano" (`internal/companion`) and what was played (`internal/history`).
+- **Tokens that are not people** (`narrow` in server.go): pianod's (`PIANO_DEVICE_TOKEN`: its
+  stream, reports, pieces and `/api/panel/*`) and another app's for handing over a performance
+  (`PIANO_HANDOFF_TOKEN`: `POST /api/score_add` only; Saxy's "Keep on the piano").
+- **The panel** (`server/panel.go`, `POST /api/panel/<cmd>`): the badge's library and queue commands,
+  answered as pianod used to answer them; pianod passes them on (`daemon._servers`). The piano's own
+  favourites are the owner "grand"; a person's are their own.
+- **pianod** connects as the grand (`device.py`) and forwards the panel. It still carries its old
+  library, queue, scores, bookshelf and companion code, unused when it is the server's device; they
+  are to be deleted once this has run on the real Pi and panel.
+- **To do:** delete those from pianod; the piano's own keys echoed to the page; Saxy's live band
+  through the server; stop regenerate_library.py publishing the old static player.

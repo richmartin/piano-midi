@@ -31,6 +31,10 @@ type Work struct {
 	Performer     string // the pianist's name, for a roll or a named recording
 	Roll          string // the roll system ("Duo-Art"), when it is one
 	Original      string // the title as the source had it
+
+	ComposerSlug   string // "chopin": the composer's shelf
+	PerformerShort string // "Bauer": the pianist as a narrow list names them
+	Stats          *Stats // what the librarian measured of it (stats.go); nil if it has not
 }
 
 // Library is the catalogue of one directory, kept in memory.
@@ -41,6 +45,7 @@ type Library struct {
 	works     map[string]Work
 	composers int // how many the catalogue names, the unknown one aside
 	pianists  int
+	shelves   shelves // the same catalogue as lists to browse (browse.go)
 	// The library.json the works were read from, to tell when it has been republished.
 	modTime time.Time
 	size    int64
@@ -101,19 +106,29 @@ type catalogue struct {
 		Name  string `json:"name"`
 		Short string `json:"short"`
 		Slug  string `json:"slug"`
+		First string `json:"first"`
+		Sort  string `json:"sort"`
+		Born  *int   `json:"born"`
+		Died  *int   `json:"died"`
+		Era   string `json:"era"`
 		Works []struct {
-			ID        string   `json:"id"`
-			Title     string   `json:"title"`
-			Duration  *float64 `json:"duration"`
-			Movement  string   `json:"movement"`
-			Performer string   `json:"performer"`
-			Roll      string   `json:"roll"`
-			Original  string   `json:"original"`
+			ID        string          `json:"id"`
+			Title     string          `json:"title"`
+			Duration  *float64        `json:"duration"`
+			Movement  string          `json:"movement"`
+			Performer string          `json:"performer"`
+			Roll      string          `json:"roll"`
+			Original  string          `json:"original"`
+			Stats     json.RawMessage `json:"stats"`
 		} `json:"works"`
 	} `json:"composers"`
 	Pianists []struct {
-		Name string `json:"name"`
-		Slug string `json:"slug"`
+		Name  string   `json:"name"`
+		Slug  string   `json:"slug"`
+		Short string   `json:"short"`
+		Born  *int     `json:"born"`
+		Died  *int     `json:"died"`
+		Works []string `json:"works"`
 	} `json:"pianists"`
 }
 
@@ -137,30 +152,30 @@ func (l *Library) Reload() error {
 	if err != nil {
 		return fmt.Errorf("the library's catalogue cannot be read: %w", err)
 	}
-	works, composers, pianists, err := parse(raw, filepath.Join(l.dir, "midi-files"))
+	works, lists, composers, pianists, err := parse(raw, filepath.Join(l.dir, "midi-files"))
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	l.works, l.modTime, l.size, l.loaded = works, info.ModTime(), info.Size(), true
-	l.composers, l.pianists = composers, pianists
+	l.composers, l.pianists, l.shelves = composers, pianists, lists
 	return nil
 }
 
-// parse turns a library.json into its works by id, their files in midiDir.
-func parse(raw []byte, midiDir string) (map[string]Work, int, int, error) {
+// parse turns a library.json into its works by id, their files in midiDir, and the lists to browse.
+func parse(raw []byte, midiDir string) (map[string]Work, shelves, int, int, error) {
 	var c catalogue
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return nil, 0, 0, fmt.Errorf("not the JSON a catalogue should be: %w", err)
+		return nil, shelves{}, 0, 0, fmt.Errorf("not the JSON a catalogue should be: %w", err)
 	}
 	if c.Version != 2 {
-		return nil, 0, 0, fmt.Errorf("catalogue version %d, where only version 2 is understood", c.Version)
+		return nil, shelves{}, 0, 0, fmt.Errorf("catalogue version %d, where only version 2 is understood", c.Version)
 	}
 	if c.Composers == nil {
-		return nil, 0, 0, errors.New("the catalogue has no composers list")
+		return nil, shelves{}, 0, 0, errors.New("the catalogue has no composers list")
 	}
-	names := map[string]string{}
+	names, shorts := map[string]string{}, map[string]string{}
 	for _, p := range c.Pianists {
-		names[p.Slug] = p.Name
+		names[p.Slug], shorts[p.Slug] = p.Name, p.Short
 	}
 	works, composers := map[string]Work{}, 0
 	for i, comp := range c.Composers {
@@ -168,18 +183,20 @@ func parse(raw []byte, midiDir string) (map[string]Work, int, int, error) {
 			composers++
 		}
 		if comp.Name == "" {
-			return nil, 0, 0, fmt.Errorf("composer %d of the catalogue has no name", i+1)
+			return nil, shelves{}, 0, 0, fmt.Errorf("composer %d of the catalogue has no name", i+1)
 		}
 		for j, w := range comp.Works {
 			if w.ID == "" || w.Title == "" {
-				return nil, 0, 0, fmt.Errorf("work %d of %s has no id or no title", j+1, comp.Name)
+				return nil, shelves{}, 0, 0, fmt.Errorf("work %d of %s has no id or no title", j+1, comp.Name)
 			}
 			if !workID.MatchString(w.ID) {
 				continue // not a recording of this library; it has no file here and cannot be asked for
 			}
 			work := Work{ID: w.ID, Title: w.Title, Composer: comp.Name,
 				Path: filepath.Join(midiDir, w.ID+".mid"), Movement: w.Movement, ComposerShort: comp.Short,
-				Performer: names[w.Performer], Roll: w.Roll, Original: w.Original}
+				Performer: names[w.Performer], Roll: w.Roll, Original: w.Original,
+				ComposerSlug: comp.Slug, PerformerShort: shorts[w.Performer]}
+			work.Stats = readStats(w.Stats)
 			if work.ComposerShort == "" {
 				work.ComposerShort = comp.Name
 			}
@@ -189,5 +206,5 @@ func parse(raw []byte, midiDir string) (map[string]Work, int, int, error) {
 			works[w.ID] = work
 		}
 	}
-	return works, composers, len(c.Pianists), nil
+	return works, shelve(c, works), composers, len(c.Pianists), nil
 }

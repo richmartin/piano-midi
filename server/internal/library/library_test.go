@@ -61,7 +61,8 @@ func TestAWorkIsFoundWithItsComposerAndFile(t *testing.T) {
 		t.Fatal("file-id-000009 not found")
 	}
 	want := Work{ID: "file-id-000009", Title: "Aragón", Composer: "Isaac Albéniz", Duration: 215.2,
-		Path: filepath.Join(dir, "midi-files", "file-id-000009.mid"), ComposerShort: "Albéniz"}
+		Path: filepath.Join(dir, "midi-files", "file-id-000009.mid"), ComposerShort: "Albéniz", ComposerSlug: "albeniz",
+		Stats: w.Stats} // a pointer, so never equal to another: the measurements have a test of their own (stats_test.go)
 	if w != want {
 		t.Errorf("got %+v\nwant %+v", w, want)
 	}

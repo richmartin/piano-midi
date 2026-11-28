@@ -1,6 +1,6 @@
 // What the browser tests stand on: the real piano server (built from ../), signed in to, over a tiny
-// library of its own, with a stand-in for Zeus (it "reads" a PDF as a four-bar score and "performs"
-// whatever score it is sent, a bar every 1.5 s) and Saxy's real barpencil. No piano is needed: the
+// library of its own, with a stand-in for Zeus (it "reads" a PDF as a four-bar score, "performs"
+// whatever score it is sent, a bar every 1.5 s, and chats as the companion's model) and Saxy's real barpencil. No piano is needed: the
 // browser's own sound is a device like any other, and a test can also stand in for the grand.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -63,8 +63,19 @@ function png(w, h) {
     chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: h }, (_, y) => row(y))))), chunk("IEND", Buffer.alloc(0))]);
 }
 
+// The companion's model (/ai/v1/chat). A turn is two calls: the plan (a search of the library), then
+// the reply, which must choose among the works it is shown, each a line beginning "<id> | ". The
+// stand-in searches for anything and plays the first work it is shown; a test may put its own
+// plan and reply (a function of the prompt) in zeus.chat.
+const firstShown = prompt => (/^(file-id-\d+|score-[\w-]+) \| /m.exec(prompt) || [])[1];
+const CHAT = {
+  plan: { search: true, order: "relevance" },
+  reply: prompt => { const id = firstShown(prompt); return { reply: "How about this one?", action: id ? "play" : "none", ids: id ? [id] : [], years: [] }; },
+};
+
 function standInZeus() {
   const jobs = new Map();
+  const chat = { ...CHAT };
   const seen = [];                          // {app token, priority, path} of every request, for the tests to look at
   const srv = createServer((req, res) => {
     const chunks = [];
@@ -79,6 +90,14 @@ function standInZeus() {
         return json(404, { error: "not found" });
       }
       if (req.headers.authorization !== "Bearer zeus-test-token") return json(401, { error: "unauthorized" });
+      if (req.method === "POST" && path === "/ai/v1/chat") {
+        const asked = JSON.parse(body);
+        seen[seen.length - 1].chat = asked;
+        try {
+          const answer = asked.schema.required.includes("search") ? chat.plan : chat.reply(asked.prompt);
+          return json(200, { text: JSON.stringify(answer), model: "stand-in" });
+        } catch (e) { return json(500, { error: e.message }); }     // a test's reply that throws is Zeus failing
+      }
       if (req.method === "POST" && path === "/ai/v1/omr") {
         const job = "omr" + (jobs.size + 1);
         jobs.set(job, { musicxml: SCORE, parts: [], pages: 1, pageDpi: 300, pageImages: [`/ai/v1/omr/jobs/${job}/page-1.png`], realised: [], warnings: [],
@@ -97,7 +116,7 @@ function standInZeus() {
       json(404, { error: "job_not_found" });
     });
   });
-  return new Promise(resolve => srv.listen(0, "127.0.0.1", () => resolve({ srv, seen, url: `http://127.0.0.1:${srv.address().port}` })));
+  return new Promise(resolve => srv.listen(0, "127.0.0.1", () => resolve({ srv, seen, chat, url: `http://127.0.0.1:${srv.address().port}` })));
 }
 
 // A MIDI file of its own: a C major scale, a note every half second.
@@ -141,7 +160,8 @@ function build() {
   return (built = out);
 }
 
-/** Start everything. opts.score: also bring a PDF in and wait until it is learnt (default true). */
+/** Start everything. opts.score: also bring a PDF in and wait until it is learnt (default true).
+ *  opts.zeus false: the server is not told where Zeus is (nothing AI is set up). */
 export async function start(opts = {}) {
   const barpencil = process.env.BARPENCIL || join(repo, "image", "cache", "barpencil-native");
   assert.ok(existsSync(barpencil), "Saxy's barpencil isn't built: run image/build-barpencil.sh native");
@@ -151,7 +171,7 @@ export async function start(opts = {}) {
   const port = 20000 + Math.floor(Math.random() * 20000), base = `http://127.0.0.1:${port}`;
   const server = spawn(build(), [], { stdio: ["ignore", "inherit", "pipe"], env: { ...process.env, PIANO_DATA_DIR: data, PIANO_LIBRARY_DIR: lib, PIANO_HTTP_PORT: String(port),
     PIANO_ADMIN_USER: ADMIN.username, PIANO_ADMIN_PASSWORD: ADMIN.password, PIANO_DEVICE_TOKEN: DEVICE_TOKEN, PIANO_BASE_URL: base,
-    PIANO_SESSION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef", ZEUS_URL: zeus.url, ZEUS_TOKEN: "zeus-test-token", PIANO_TEST_SOURCES: zeus.url, BARPENCIL: barpencil } });
+    PIANO_SESSION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef", ZEUS_URL: opts.zeus === false ? "" : zeus.url, ZEUS_TOKEN: "zeus-test-token", PIANO_TEST_SOURCES: zeus.url, BARPENCIL: barpencil } });
   let log = "";
   server.stderr.on("data", b => { log += b; });
   await until("the server to answer", async () => { try { return (await fetch(`${base}/api/health`)).ok; } catch { return false; } }, 20000);
@@ -166,7 +186,12 @@ export async function start(opts = {}) {
   const api = async (cmd, args = {}) => (await context.request.post(`${base}/api/${cmd}`, { data: args })).json();
   const h = { base, page, context, data, zeus, api, log: () => log,
     state: async (target = "grand") => (await api("status", { target })).state,
-    async stop() { await browser.close(); server.kill(); zeus.srv.close(); rmSync(data, { recursive: true, force: true }); } };
+    async stop() {
+      await browser.close();
+      // the server writes what was playing to its history as it stops: its files are only ours to remove once it has gone
+      await new Promise(gone => { server.once("exit", gone); server.kill(); });
+      zeus.srv.close(); rmSync(data, { recursive: true, force: true });
+    } };
   if (opts.score !== false) {
     const r = await api("score_upload", { name: "four-bars.pdf", data_b64: Buffer.from("%PDF-1.4 four bars").toString("base64"), title: "Four Bars", composer: "Bach, J.S." });
     assert.ok(r.ok, JSON.stringify(r));

@@ -119,6 +119,11 @@ type Hub struct {
 	resolve Resolver
 	now     func() time.Time
 	devs    map[string]*device
+
+	// OnState, when set (before anything connects), is told every state the pages are told: of every
+	// target, with whose device it is ("" for the grand). The history of what was played is kept from
+	// it. It is called with the hub locked, so it must be quick and must not call the hub.
+	OnState func(owner string, s PageState)
 }
 
 // New makes a hub with the grand in it, off until pianod connects.
@@ -572,6 +577,9 @@ func (h *Hub) page(d *device) PageState {
 // misses this one; the next is as good.
 func (h *Hub) push(d *device) {
 	s := h.page(d)
+	if h.OnState != nil {
+		h.OnState(d.owner, s)
+	}
 	for ch := range d.subs {
 		select {
 		case ch <- s:

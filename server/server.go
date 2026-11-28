@@ -26,6 +26,8 @@ type Server struct {
 	shelf     *shelf.Shelf
 	scores    *scores.Store
 	zeusReady bool // Zeus is configured: scores can be read and performed
+	// "Ask the piano": the history of what was played and the way to the model (companion.go)
+	ask *asking
 }
 
 // narrow keeps the two tokens that are not people to their own paths, whatever else is routed:
@@ -58,6 +60,7 @@ func (s *Server) routes(r chi.Router) {
 	r.Post("/api/device/report", s.handleDeviceReport)
 	r.Get("/api/pieces/{id}/events", s.handlePieceEvents)
 	r.Get("/api/score_page/{id}/{page}", s.handleScorePage)
+	r.Post("/api/panel/{cmd}", s.handlePanel)
 	r.Post("/api/{cmd}", s.handleCommand)
 }
 
