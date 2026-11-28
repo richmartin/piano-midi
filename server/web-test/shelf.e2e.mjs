@@ -54,3 +54,15 @@ test("a picture of the shelves, for the eye", { skip: !process.env.SHOT }, async
   await page.locator("#shelf-body .work").first().waitFor();
   await page.screenshot({ path: process.env.SHOT.replace(".png", "-lieder.png") });
 });
+
+test("on a phone the ways in are still there: the bookshelf is one tap from the front page", async () => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${base}/#/`);
+  const link = page.getByRole("link", { name: "Bookshelf" });
+  await link.waitFor();
+  assert.ok(await link.isVisible(), "the Bookshelf link is hidden at phone width");
+  for (const name of ["Composers", "Pianists", "Favourites"]) assert.ok(await page.getByRole("link", { name, exact: true }).first().isVisible(), name);
+  await link.click();
+  await page.getByRole("heading", { level: 1 }).filter({ hasText: /bookshelf/i }).waitFor();
+  await page.setViewportSize({ width: 1200, height: 900 });
+});
