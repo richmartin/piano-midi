@@ -64,6 +64,10 @@ test("the beats add up as you type, and what can't be written is refused in the 
 
 test("a retyped bar is drawn as typed, applied, and the page shows the corrected score", async () => {
   const pencil = page.getByRole("dialog");
+  // eighths within a beat are joined by a beam, with nothing typed for it (Rieding bar 7, as Rich typed it)
+  await pencil.getByLabel("Right hand").fill("G4/q F#4/e G4/e B4/q A4/e G4/e");
+  await page.waitForFunction(() => document.querySelectorAll("#pencil-read svg g.beam").length === 2);
+  assert.equal(await pencil.locator("#pencil-read svg g.beam g.note").count(), 4, "notes 2-3 and 5-6 are beamed");
   await pencil.getByLabel("Right hand").fill("E5/h G5/h");
   await page.waitForFunction(() => document.querySelectorAll("#pencil-read svg g.note").length === 3);
   assert.equal(await pencil.locator("#pencil-error").textContent(), "");
