@@ -218,3 +218,25 @@ def test_a_tail_that_strikes_a_key_before_its_body_does_leaves_nothing_down(lv):
     at(lv, 4.0)
     assert [s[0] for s in lv.out.sent if s[1] == 65] == ["on", "off", "on", "off"]
     assert lv.status() is None and lv.sounding == {}
+
+
+@pytest.mark.parametrize("tail_first", [False, True])
+def test_two_notes_of_one_key_back_to_back_both_go_out_whichever_batch_came_first(lv, tail_first):
+    """Zeus leaves no gap between adjacent notes of a pitch any more, so Saxy's Band can post a
+    note ending at the very instant the next one of that key begins, and the two can come in
+    separate batches, the later note first (a bar's last half-beat is posted last)."""
+    first = [{"t": wall(lv, 1.0), "note": 60, "vel": 70, "dur": 0.5}]
+    second = [{"t": wall(lv, 1.5), "note": 60, "vel": 70, "dur": 0.5}]       # 1.0 + 0.5 == 1.5 exactly
+    for batch in ((second, first) if tail_first else (first, second)):
+        r = lv.add("saxy", batch)
+        assert (r["accepted"], r["late"]) == (1, 0)
+    mine = sorted((s for s in lv.pending if s.a == 60), key=lambda s: (s.time, s.kind == "on"))
+    assert [s.kind for s in mine] == ["on", "off", "on", "off"]
+    on1, off1, on2, off2 = mine
+    cal = lv.cal
+    assert on2.time - off1.time >= cal.mr(60) - 1e-9                          # the key is up before it goes again
+    assert off1.time >= on1.time + cal.l_on(60, on1.b) - 1e-9                 # and the first was held until it struck
+    assert off2.time > on2.time
+    at(lv, 3.0)
+    assert [m[0] for m in lv.out.sent if m[1] == 60] == ["on", "off", "on", "off"]
+    assert lv.status() is None and lv.sounding == {}                          # nothing left down
