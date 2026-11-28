@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import glob
+import hashlib
 import json
 import logging
 import os
@@ -24,7 +25,7 @@ import socket
 import threading
 import time
 
-from . import (bars, calibrate, device, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
+from . import (adapt, bars, calibrate, device, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
                smf, store, web)
 
 LOG = logging.getLogger("pianod")
@@ -134,6 +135,7 @@ class Pianod:
         self.midi_in = midi_in
         self.gate = midiio.EchoGate(window=ECHO_MS / 1000)
         self.cal = calibration.load(f"{DATA}/calibration.json")
+        self._adapt_to(self.cal)                 # what playing has taught, on top of that calibration
         self.player = player.Player(self.out, on_event=self.gate.sent, calibration=self.cal)
         self.player.on_ended = self._track_ended
         self.link = (device.Link(HUB_URL, DEVICE_TOKEN, self.player, on_load=self._server_took_over)
@@ -142,6 +144,7 @@ class Pianod:
         self.live = live.Live(self.out, self.cal, on_event=self.gate.sent)   # Saxy's Band
         self.observer = observe.Observer(DATA, self.cal)
         self.out.observer = self.observer
+        self.observer.on_note = self._learn      # every note observed corrects the model (adapt.py)
         self.mode = "library"
         self.queue: list[dict] = []          # [{id, title, composer}]
         self.index = -1
@@ -205,6 +208,7 @@ class Pianod:
                 "hands": self.hands,
                 "playing_hands": self.playing_hands,
                 "midi_out": self.out.connected,
+                "learnt": self.cal.adapt.notes if self.cal.adapt is not None else 0,
                 "server": bool(self.link and self.link.connected),
                 "server_piece": self.link.piece if self.link else None,
                 "midi_in": self.midi_in is not None,
@@ -278,6 +282,60 @@ class Pianod:
             raise ValueError("this score's performance isn't on the piano any more")
         self.playing_hands = sorted(set(play))
         self.player.reshape(events=events)
+
+    # --- the model corrects itself (adapt.py) ------------------------------------------------------
+    def _adapt_to(self, cal) -> None:
+        """Give this calibration its corrections: those kept from before if they were learnt on
+        this same calibration, else a fresh start, taught first from the notes already observed."""
+        try:
+            with open(f"{DATA}/calibration.json", "rb") as f:
+                anchor = hashlib.sha256(f.read()).hexdigest()[:16]
+        except OSError:
+            anchor = "defaults"
+        self.adapt_anchor = anchor
+        cal.adapt = adapt.load(f"{DATA}/adapt.json", anchor)
+        if cal.adapt.notes == 0:
+            threading.Thread(target=self._teach_from_the_log, args=(cal.adapt,), daemon=True, name="adapt-seed").start()
+
+    def _teach_from_the_log(self, a) -> None:
+        """A model with nothing learnt yet is taught from what was observed before (observe/):
+        weeks of notes, in the order they were played."""
+        n = 0
+        try:
+            names = sorted(x for x in os.listdir(f"{DATA}/observe") if x.endswith(".jsonl"))
+        except OSError:
+            return
+        for name in names:
+            try:
+                with open(f"{DATA}/observe/{name}", encoding="utf-8") as f:
+                    for line in f:
+                        try:
+                            r = json.loads(line)
+                            if not isinstance(r, list) or not isinstance(r[1], int) or not isinstance(r[2], int):
+                                continue
+                            a.learn(r[1], r[2], r[3], r[4], r[5], r[7], r[8])
+                            n += 1
+                        except (ValueError, IndexError, TypeError):
+                            continue
+            except OSError:
+                continue
+        a.moved()                                # (nothing is playing on it yet)
+        LOG.info("the model was taught from %d notes observed before: %s", n, json.dumps(a.summary())[:600])
+        self._save_adapt()
+
+    def _learn(self, row) -> None:
+        """From the observer, as each note is settled: [.., key, sent, pedal, down, strike ms, sensor, held ms, predicted ms, ..]."""
+        a = self.cal.adapt
+        if a is not None:
+            a.learn(row[1], row[2], row[3], row[4], row[5], row[7], row[8])
+
+    def _save_adapt(self) -> None:
+        a = self.cal.adapt
+        if a is not None and a.dirty:
+            try:
+                a.save(f"{DATA}/adapt.json", self.adapt_anchor)
+            except OSError as e:
+                LOG.warning("couldn't keep what the model has learnt: %s", e)
 
     def _server_took_over(self):
         """The piano server is loading a piece here (device.py): the queue is the server's now."""
@@ -723,6 +781,7 @@ class Pianod:
                     c.phase, c.message = "failed", f"couldn't save: {e}"
                 else:
                     self.cal = calibration.load(f"{DATA}/calibration.json")
+                    self._adapt_to(self.cal)     # measured afresh: what was learnt on the old one is over
                     self.player.cal = self.looper.cal = self.live.cal = self.observer.cal = self.cal
             LOG.info("calibration %s %s", c.phase, c.message)
             for line in self.calib_summary:
@@ -847,12 +906,18 @@ class Pianod:
         notify("READY=1")
         LOG.info("pianod up: %d works, MIDI out %s", len(self.lib.all_works()),
                  "connected" if self.out.connected else "NOT connected")
-        last_push = time.monotonic()
+        last_push = last_adapt = time.monotonic()
         while True:
             self.looper.poll()
             self.observer.poll()
             time.sleep(POLL)
             t = time.monotonic()
+            if t - last_adapt >= 1.0:            # the model moved: the rest of what is playing follows it
+                last_adapt = t
+                if self.cal.adapt is not None and self.cal.adapt.moved() and self.player.playing:
+                    self.player.refresh()
+                if int(t) % 60 == 0:
+                    self._save_adapt()
             self._flush_keys(t)
             if t - last_push >= PUSH_EVERY:
                 self._push()

@@ -245,6 +245,53 @@ badge, B cancels) so it can run with nobody home. Up to an hour; it's meant to b
   summary on the badge — including keys that changed noticeably since last time, which is how a
   failing solenoid or sensor gets noticed.
 
+## What the observed notes showed, and the model that corrects itself (2026-11-28)
+
+Rich: the mapping is per key and comes from the calibration; a velocity means what MIDI says it
+means, the volume is a factor on it, and only then is it this piano's business; and pianod should
+measure all the time and adjust as it plays ("if middle C at velocity 20 didn't sound, adjust
+before the next one arrives"). This is what pianod is for.
+
+**The front door** (`Calibration.standard`, `playable`): velocity x volume, laid straight onto
+the loudness this piano can play, from its keys' calibration (about 39 to 88 in sensor units).
+The per-piece fit is gone from the piano: it played the *p* opening of a Zeus-performed song at
+the piano's ceiling (sent 71-127, sensors 71-93). The library's recordings, whose velocities are
+of no particular scale, are put on MIDI's scale by the server (`music.Normalise`).
+
+**110,890 observed notes** (1-28 November; `pianod/bin/observed-analysis.py`):
+
+- 3.1% never sounded. 85% of those had been released before the hammer landed; the rest were held
+  and silent, nearly all soft (sent under 30: 4-12% silent without the pedal).
+- Strikes land late against the calibration: a median 9 ms, 4 ms for a loud note, 20 ms for a soft
+  one, about twice that under the pedal (soft and pedalled: 43 ms), and about a millisecond more
+  for every key already down. Each key has a lateness of its own, 3 to 16 ms, steady over weeks.
+- No warm-up: the error is flat over a ten-minute session and much the same from day to day.
+- The sensors stop at about 88 however hard a note is sent; sent above 100 plays no louder.
+- Strikes read about 6 sensor units below what was asked. Not corrected: the calibration was
+  made by the microphone, and the sensors measure the speed of the key, not the sound.
+
+**The model corrects itself** (`adapt.py`, kept in `adapt.json` beside the calibration it was
+learnt on; a new calibration starts it afresh, taught first from the log):
+
+- *Lateness*: three small tables added to the calibration's send-to-strike time: by velocity band
+  and pedal, by keys already down, by key. Each observed note moves them a little, an error
+  counted as no more than 15 ms, the total bounded at 60 ms.
+- *The floor*: a soft note held and silent raises that key's softest velocity by 3 at once (to at
+  most 30); it eases back one step after 300 soft notes have sounded, more slowly if easing cost a
+  note. A note that was not soft and still silent is not the floor's doing and changes nothing.
+- *The hold*: the rendering never lets a note go before the model says it has struck.
+- When the model has moved enough to matter, what is playing is rendered again from where it is
+  (`Player.refresh`), without touching what is sounding.
+
+Judged on notes it had never seen (learnt on 1-8 Nov, tested on 28,522 notes of 22-23 Nov;
+`pianod/bin/observed-holdout.py`): within 10 ms of on time 52% -> 68%, within 20 ms 81% -> 90%;
+with six or more keys down, within 20 ms 65% -> 95%; soft and pedalled, median 43 ms late ->
+6 ms early. Of the 608 notes those days that were released too soon, 300 were let go before the
+model's own predicted strike, which the hold rule now prevents; what the rest need is not known.
+
+Not done: kernel-timed MIDI (the sequencer's queue and timestamps; needs a package the image
+lacks), which would take Python's own jitter out of both the sending and the measuring.
+
 ## The library's home: piano.fam-mart.in (decided 2026-10-29)
 
 - **LAN only**, never on the internet: a local DNS record on the UDM pointing at murdoch, and an

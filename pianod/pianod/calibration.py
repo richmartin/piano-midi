@@ -74,6 +74,7 @@ class Calibration:
         self.l_cc_down = l_cc if l_cc_down is None else l_cc_down
         self.l_cc_up = l_cc if l_cc_up is None else l_cc_up
         self.info = info or {}             # when, which mic: whatever the run recorded
+        self.adapt = None                  # adapt.Adapt: what playing has taught since (the daemon sets it)
 
     def _p(self, key: int) -> dict:
         return self.keys.get(key, DEFAULTS)
@@ -85,6 +86,8 @@ class Calibration:
         if pedal and "sv_p" in p:
             v = max(v, iv * p["sv_p"] + p["mv_p"])
             floor = p.get("v_min_p", MIN_VELOCITY)
+        if self.adapt is not None:         # a key that has lately not sounded this softly is asked for more
+            floor = max(floor, self.adapt.floor(key, pedal))
         return max(floor, min(127, round(v)))
 
     # --- what the music asks for ------------------------------------------------------------
@@ -118,9 +121,18 @@ class Calibration:
 
         return loudness
 
-    def l_on(self, key: int, ov: int, pedal: bool = False) -> float:
+    def base_l_on(self, key: int, ov: int, pedal: bool = False) -> float:
+        """Send to strike, as the calibration measured it: one note alone."""
         p = self._p(key)
         return min(LEAD, _interp(p["l_on_p"] if pedal and p.get("l_on_p") else p["l_on"], ov))
+
+    def l_on(self, key: int, ov: int, pedal: bool = False, down: int = 0) -> float:
+        """Send to strike, as best known: the calibration, and what playing has taught since
+        (adapt.py), with `down` other keys already sounding."""
+        t = self.base_l_on(key, ov, pedal)
+        if self.adapt is not None:
+            t = max(0.0, t + self.adapt.late(key, ov, pedal, down) / 1000)
+        return min(LEAD, t)
 
     def l_pedal(self, control: int, value: int) -> float:
         if control != 64:
@@ -160,11 +172,17 @@ class Calibration:
         out: list[Sent] = [Sent("cc", e.time - self.l_pedal(e.a, e.b), e.a, e.b, e.time)
                            for e in events if e.kind == "cc"]
         by_key: dict[int, list] = {}
-        for key, t_on, t_off, ov, pedal in notes:
+        sounding: list[float] = []                   # when each note still down is let go
+        for key, t_on, t_off, ov, pedal in sorted(notes, key=lambda n: n[1]):
             if not ov:
                 continue
-            s_on = t_on - self.l_on(key, ov, pedal)
-            s_off = max(t_off - self.l_off(key), s_on + self.md(key, ov))
+            sounding = [t for t in sounding if t > t_on]
+            strike = self.l_on(key, ov, pedal, len(sounding))        # slower with other keys down
+            sounding.append(t_off)
+            s_on = t_on - strike
+            # Held at least as long as the key needs, and never let go before it is due to strike:
+            # a note released before the hammer lands does not sound at all.
+            s_off = max(t_off - self.l_off(key), s_on + self.md(key, ov), s_on + strike)
             by_key.setdefault(key, []).append([s_on, s_off, t_on, t_off, ov])
         for key, ns in by_key.items():
             for a, b in zip(ns, ns[1:]):

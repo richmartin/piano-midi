@@ -46,6 +46,7 @@ class Observer:
         self.deaf = False                        # for them (or DEAF_AFTER says nobody listens)
         self.counts = {"notes": 0, "sounded": 0, "missed": 0}
         self.last_flush = clock()
+        self.on_note = None                      # called with every row as it is settled (adapt.py learns from it)
 
     # --- from MidiOut -------------------------------------------------------------------------
     def sent(self, key: int, velocity: int, pedal: bool, sounding: int) -> None:
@@ -54,7 +55,7 @@ class Observer:
         now = self.clock()
         pred = None
         if self.cal is not None:
-            pred = round(self.cal.l_on(key, velocity, pedal) * 1000, 1)
+            pred = round(self.cal.base_l_on(key, velocity, pedal) * 1000, 1)     # the calibration's own, unadjusted
         row = [round(self.wall(), 3), key, velocity, int(pedal), sounding, None, None, None,
                pred, self.source, now]               # the last goes before writing
         with self.lock:
@@ -111,6 +112,8 @@ class Observer:
         self.counts["notes"] += 1
         self.counts["sounded" if row[5] is not None else "missed"] += 1
         self.rows.append(row[:10])
+        if self.on_note is not None:
+            self.on_note(row)
 
     def flush(self) -> None:
         with self.lock:

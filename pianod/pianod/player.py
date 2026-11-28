@@ -170,6 +170,21 @@ class Player:
             self._gen += 1
             self.cond.notify_all()
 
+    def refresh(self) -> None:
+        """The model has moved (adapt.py): work out the rest of the piece again with it, from
+        where the piece is, without touching what is sounding."""
+        with self.lock:
+            if self.cal is None or not self.events:
+                return
+            now = self.clock() - self._started if self.playing else self._pos
+            self._cursor = Cursor(self._render())
+            if self.playing:
+                self._cursor.seek(now)          # what is already on its way stays as sent
+                self._cursor.min_sound = None
+            else:
+                self._cursor.seek(now, self._lead)
+            self.cond.notify_all()
+
     def set_volume(self, volume: int) -> None:
         if not 1 <= volume <= 11:
             raise ValueError("volume must be 1-11")

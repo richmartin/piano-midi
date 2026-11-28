@@ -588,3 +588,36 @@ def test_the_pianos_own_takes_and_modes_stay_at_the_piano(d):
     d.player.play()
     ok(d, "toggle")
     assert asked == [] and not d.player.playing            # its own piece: paused here, the server not asked
+
+
+# --- the model corrects itself as the piano plays (adapt.py has the rest) ---------------------
+
+def test_every_observed_note_teaches_the_model_and_it_is_kept(d, tmp_path):
+    a = d.cal.adapt
+    assert a is not None and a.notes == 0
+    base = d.cal.base_l_on(60, 50)
+    for _ in range(60):                                   # as the observer settles each note: 12 ms late, every time
+        d._learn([0.0, 60, 50, 0, 0, base * 1000 + 12, 55, None, base * 1000, "library"])
+    assert d.cal.l_on(60, 50) == pytest.approx(base + 0.012, abs=0.003)
+    d._learn([0.0, 60, 13, 0, 0, None, None, None, 140.0, "library"])       # held, and silent: asked for more at once
+    assert d.cal.velocity(60, 1.0) > 12 and a.moved()
+    d._save_adapt()
+    kept = json.loads((tmp_path / "adapt.json").read_text())
+    assert kept["notes"] == 61 and kept["anchor"] == "defaults"
+
+
+def test_what_is_playing_is_timed_again_when_the_model_moves(d):
+    ok(d, "play", ids=["file-id-000001"])
+    before = d.player._cursor
+    d.player.refresh()
+    assert d.player._cursor is not before and d.player.playing            # carried on, on the new timing
+
+
+def test_a_fresh_model_is_taught_from_the_notes_already_observed(d, tmp_path):
+    (tmp_path / "observe").mkdir(exist_ok=True)
+    base = round(d.cal.base_l_on(64, 50) * 1000, 1)
+    rows = [[1.0 + i, 64, 50, 0, 0, base + 10, 52, None, base, "library"] for i in range(80)] + ["not a row"]
+    (tmp_path / "observe" / "2026-11-02.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    a = __import__("pianod.adapt", fromlist=["Adapt"]).Adapt()
+    d._teach_from_the_log(a)
+    assert a.notes == 80 and a.late(64, 50, False, 0) == pytest.approx(10, abs=2)
