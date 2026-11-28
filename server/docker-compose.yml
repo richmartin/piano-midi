@@ -26,6 +26,9 @@ services:
       PIANO_BASE_URL: ${PIANO_BASE_URL:-https://piano.fam-mart.in}
       # The token pianod (the grand, on the Pi) connects with. Empty: the grand can never connect.
       PIANO_DEVICE_TOKEN: ${PIANO_DEVICE_TOKEN:-}
+      # Another fleet app's token for handing over a finished performance (Saxy's "Keep on the piano"):
+      # good for POST /api/score_add and nothing else. Empty: no app can.
+      PIANO_HANDOFF_TOKEN: ${PIANO_HANDOFF_TOKEN:-}
       # AI goes through Zeus only (~/Agents/CLAUDE.md). Token issued by the operator in Zeus's ZEUS_TOKENS.
       ZEUS_URL: ${ZEUS_URL:-http://host.docker.internal:8390}
       ZEUS_TOKEN: ${ZEUS_TOKEN:-}

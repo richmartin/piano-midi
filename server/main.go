@@ -161,6 +161,11 @@ func main() {
 		}
 		deviceToken = ""
 	}
+	// Another app's token for handing over performances (Saxy's "Keep on the piano"): score_add only.
+	handoffToken := strings.TrimSpace(os.Getenv("PIANO_HANDOFF_TOKEN"))
+	if len(handoffToken) < 24 {
+		handoffToken = ""
+	}
 	baseURL := envOr("PIANO_BASE_URL", "http://localhost:"+port)
 	auth, err := trellis.New(trellis.Config{
 		DBPath:           filepath.Join(dataDir, "users.db"),
@@ -178,10 +183,17 @@ func main() {
 		PublicPaths: []string{"/api/health"},
 		BearerAuth: func(r *http.Request) *trellis.User {
 			got, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !found || deviceToken == "" || subtle.ConstantTimeCompare([]byte(got), []byte(deviceToken)) != 1 {
+			if !found {
 				return nil
 			}
-			return &trellis.User{ID: deviceUser, Username: "the grand piano", Role: trellis.RoleStandardUser, Active: true}
+			same := func(want string) bool { return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 }
+			switch {
+			case same(deviceToken):
+				return &trellis.User{ID: deviceUser, Username: "the grand piano", Role: trellis.RoleStandardUser, Active: true}
+			case same(handoffToken):
+				return &trellis.User{ID: appUser, Username: "another app", Role: trellis.RoleStandardUser, Active: true}
+			}
+			return nil
 		},
 	})
 	if err != nil {
@@ -206,7 +218,7 @@ func main() {
 	auth.MountRoutes(r)
 	r.Group(func(r chi.Router) {
 		r.Use(auth.Middleware())
-		srv.routes(r)
+		srv.routes(r) // (its first middleware keeps the tokens that are not people to their own paths)
 		r.Handle("/*", srv.static(libraryDir))
 	})
 

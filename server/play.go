@@ -23,6 +23,9 @@ const heartbeat = 15 * time.Second // keeps proxies from closing a quiet event s
 // who a device request is from: pianod (the grand, no owner) or a signed-in user's browser.
 func (s *Server) deviceOwner(r *http.Request, device string) (owner string, err error) {
 	u := userID(r)
+	if u == appUser {
+		return "", &httpError{status: http.StatusForbidden, msg: "this token is for handing over a performance and nothing else"}
+	}
 	if u == deviceUser {
 		if device != hub.Grand {
 			return "", &httpError{status: http.StatusForbidden, msg: "the piano's token is for the grand alone"}

@@ -16,6 +16,10 @@ import (
 // it may hold the grand's stream, report for it and fetch pieces, and nothing else.
 const deviceUser = "device:grand"
 
+// appUser is another fleet app that hands the piano finished performances (Saxy's "Keep on the
+// piano"): its token is good for score_add and nothing else.
+const appUser = "app:handoff"
+
 // httpError is a refusal with its own status (anything else a handler returns is a 400: the
 // caller's mistake, in words they can read).
 type httpError struct {
