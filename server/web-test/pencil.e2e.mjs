@@ -68,6 +68,13 @@ test("a retyped bar is drawn as typed, applied, and the page shows the corrected
   await pencil.getByLabel("Right hand").fill("G4/q F#4/e G4/e B4/q A4/e G4/e");
   await page.waitForFunction(() => document.querySelectorAll("#pencil-read svg g.beam").length === 2);
   assert.equal(await pencil.locator("#pencil-read svg g.beam g.note").count(), 4, "notes 2-3 and 5-6 are beamed");
+  // a slur is typed where it begins and ends, and drawn
+  await pencil.getByLabel("Right hand").fill("G4/q( F#4/e G4/e) B4/q( A4/e G4/e)");
+  assert.equal(await pencil.locator("#pencil-beats-1").textContent(), "4/4 · 4 beats so far");
+  await page.waitForFunction(() => document.querySelectorAll("#pencil-read svg g.slur").length === 2);
+  assert.equal(await pencil.locator("#pencil-error").textContent(), "");
+  await pencil.getByLabel("Right hand").fill("G4/q( F#4/e( G4/e) B4/q A4/e G4/e");     // a second one opened inside the first
+  await pencil.locator("#pencil-error").filter({ hasText: "a slur is already open" }).waitFor();
   await pencil.getByLabel("Right hand").fill("E5/h G5/h");
   await page.waitForFunction(() => document.querySelectorAll("#pencil-read svg g.note").length === 3);
   assert.equal(await pencil.locator("#pencil-error").textContent(), "");
@@ -87,7 +94,11 @@ test("a bar a rewrite would take something from says so, cancel writes nothing, 
   await clickBar(3);
   const pencil = page.getByRole("dialog");
   await pencil.waitFor();
-  assert.match(await pencil.locator("#pencil-loses").textContent(), /slurs/);
+  // the slur that begins in this bar is read into the field and so is kept; the fermata cannot be typed
+  assert.equal(await pencil.getByLabel("Right hand").inputValue(), "E5/w(");
+  const loses = await pencil.locator("#pencil-loses").textContent();
+  assert.match(loses, /fermata/);
+  assert.doesNotMatch(loses, /slur/);
   await pencil.getByRole("button", { name: "Cancel" }).click();
   await pencil.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "Correct a bar" }).click();

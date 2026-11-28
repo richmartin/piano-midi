@@ -27,7 +27,7 @@ const ATTRS = '<attributes><divisions>1</divisions><key><fifths>0</fifths></key>
 export const SCORE = '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">' +
   RIGHT.map((s, i) => `<measure number="${i + 1}">${i ? "" : ATTRS}` +
     note(s, 5, 1, i === 2 ? '<notations><slur type="start" number="1"/></notations>' : i === 3 ? '<notations><slur type="stop" number="1"/></notations>' : "") +
-    `<backup><duration>4</duration></backup>${note(s, 3, 2)}</measure>`).join("") + "</part></score-partwise>";
+    `<backup><duration>4</duration></backup>${note(s, 3, 2, i === 2 ? "<notations><fermata/></notations>" : "")}</measure>`).join("") + "</part></score-partwise>";
 
 const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 // "Perform" a score: every note at its place in its bar, each naming the printed note it is.
