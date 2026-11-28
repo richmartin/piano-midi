@@ -76,3 +76,16 @@ test("going back to the grand leaves this device", async () => {
   await until("the grand to be the target", async () => (await page.locator("#target .label").textContent()) === "Grand piano");
   await until("this device to be gone from the server", async () => !(await h.api("status", { target: id })).ok);
 });
+
+test("on a phone the volume is still there, and moving it reaches the piano", async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const vol = page.getByLabel("Volume");
+  assert.ok(await vol.isVisible(), "the volume slider is hidden at phone width");
+  const box = await vol.boundingBox();
+  assert.ok(box.x >= 0 && box.x + box.width <= 390 && box.y + box.height <= 844, "the slider is on the screen");
+  await vol.fill("40");
+  await vol.dispatchEvent("change");
+  const set = await until("the volume to be sent to the piano", () => piano.commands.find(c => c.cmd === "set" && c.volume === 40));
+  assert.equal(set.volume, 40);
+  await page.setViewportSize({ width: 1200, height: 900 });
+});
