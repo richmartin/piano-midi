@@ -42,6 +42,7 @@ DEFAULTS = {
 }
 L_CC = 0.048                   # pedals, unless measured: assumed to move like the dampers
 MIN_VELOCITY = 12              # every key sounded at 12 when held long enough
+RESTRIKE_LATE = 0.060          # a key struck again sooner than it can manage may land this late, no later
 TOP_VELOCITY = 100             # sent harder than this, the piano plays no louder (measured, and
                                # again over 110,000 observed notes: the sensors stop at about 88)
 
@@ -183,14 +184,32 @@ class Calibration:
             # Held at least as long as the key needs, and never let go before it is due to strike:
             # a note released before the hammer lands does not sound at all.
             s_off = max(t_off - self.l_off(key), s_on + self.md(key, ov), s_on + strike)
-            by_key.setdefault(key, []).append([s_on, s_off, t_on, t_off, ov])
+            by_key.setdefault(key, []).append([s_on, s_off, t_on, t_off, ov, strike])
         for key, ns in by_key.items():
-            for a, b in zip(ns, ns[1:]):
-                b[0] = max(b[0], a[0] + 2 * _TINY)          # a loud note can't overtake a soft one
-                # The next strike needs the key back up for mr first: shorten this note for it.
-                a[1] = max(a[0] + _TINY, min(a[1], b[0] - self.mr(key)))
-                a[1] = min(a[1], b[0] - _TINY)
-            for s_on, s_off, t_on, t_off, ov in ns:
+            kept: list[list] = []
+            for b in ns:
+                while kept:
+                    a = kept[-1]
+                    b[0] = max(b[0], a[0] + 2 * _TINY)      # a loud note can't overtake a soft one
+                    struck = a[0] + a[5]                    # the earliest the one before can be let go: as it strikes
+                    free = b[0] - self.mr(key)              # ... and the latest, for the key to be back in time
+                    if free >= struck:
+                        a[1] = max(struck, min(a[1], free))
+                        break
+                    # The same key again sooner than it can do it. A note let go before it strikes
+                    # is silent, and its half-thrown hammer spoils the next one as well (measured: an
+                    # ornament of 70 ms notes came out as neither). So the note before is held until it
+                    # strikes and this one waits for the key, if that makes it only a little late;
+                    # otherwise the one before is not sent at all and this one is on time.
+                    late = struck + self.mr(key) - b[0]
+                    if late <= RESTRIKE_LATE:
+                        a[1] = struck
+                        b[0] = struck + self.mr(key)
+                        b[1] = max(b[1], b[0] + b[5])
+                        break
+                    kept.pop()
+                kept.append(b)
+            for s_on, s_off, t_on, t_off, ov, _ in kept:
                 out.append(Sent("on", s_on, key, ov, t_on))
                 out.append(Sent("off", s_off, key, 0, t_off))
         # Send-time order; at the same instant, offs and pedals before ons.

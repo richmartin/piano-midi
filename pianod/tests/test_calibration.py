@@ -68,10 +68,33 @@ class TestRender:
         assert off1.time <= on2.time - cal.mr(60) + 1e-9
         assert on1.time < off1.time < on2.time
 
-    def test_a_loud_restrike_never_overtakes_the_soft_note_before_it(self):
-        r = Calibration().render(notes((60, 1.0, 1.01, 33), (60, 1.02, 1.5, 120)), AS_IS)
-        kinds = [s.kind for s in r if s.a == 60]
-        assert kinds == ["on", "off", "on", "off"]
+    def test_a_note_the_key_has_no_time_for_is_not_sent_and_the_next_is_on_time(self):
+        """A soft note 20 ms before a loud one on the same key cannot strike before the key is
+        wanted again: sent anyway it is silent and spoils the loud one too."""
+        cal = Calibration()
+        r = cal.render(notes((60, 1.0, 1.01, 33), (60, 1.02, 1.5, 120)), AS_IS)
+        mine = [s for s in r if s.a == 60]
+        assert [s.kind for s in mine] == ["on", "off"]
+        assert mine[0].sound == 1.02 and mine[0].time == pytest.approx(1.02 - cal.l_on(60, mine[0].b))
+
+    def test_a_quick_ornament_on_one_key_speaks_the_repeat_waiting_for_the_key(self):
+        """Zeus's inverted mordent in "Gute Nacht": E 70 ms, F 70 ms, E again, softly. Measured on the
+        piano, the first E was let go after 62 ms (before it struck) to make room for the second,
+        and neither sounded. Now the first is held until it strikes and the second waits for the key."""
+        cal = Calibration()
+        ev = notes((64, 11.809, 11.879, 45), (65, 11.879, 11.949, 45), (64, 11.949, 12.093, 45))
+        r = cal.render(ev, lambda v: 58.0)
+        e = [s for s in r if s.a == 64]
+        assert [s.kind for s in e] == ["on", "off", "on", "off"]
+        on1, off1, on2, off2 = e
+        strike1 = on1.time + cal.l_on(64, on1.b)
+        assert strike1 == pytest.approx(11.809) and off1.time >= strike1 - 1e-9          # held until it has struck
+        assert on2.time - off1.time >= cal.mr(64) - 1e-9                                  # the key is back before it goes again
+        lands = on2.time + cal.l_on(64, on2.b)
+        assert 0 <= lands - 11.949 <= 0.060 + 1e-9                                        # a little late, no more
+        assert off2.time >= lands - 1e-9
+        f = [s for s in r if s.a == 65]
+        assert [s.kind for s in f] == ["on", "off"] and f[1].time >= f[0].time + cal.l_on(65, f[0].b) - 1e-9
 
     def test_overlapping_notes_on_one_key_end_at_the_restrike(self):
         ev = [Event("on", 0.0, 60, 64), Event("on", 1.0, 60, 64),
