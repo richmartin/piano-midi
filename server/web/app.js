@@ -985,7 +985,7 @@ const sheet = (() => {
       ${bar.staves.map((t, i) => `<label class="pencil-staff"><span>${label(i)}</span>
         <input type="text" id="pencil-staff-${i + 1}" value="${esc(t)}" autocomplete="off" autocapitalize="off" spellcheck="false" ${voices.length ? "disabled" : ""}>
         <small id="pencil-beats-${i + 1}">${esc(beatsLine(t, bar.meter))}</small></label>`).join("")}
-      <p class="pencil-quiet pencil-hint">Notes as C4 Db5 F#3, a rest as r, a chord as [C4 E4 G4]; the length after a slash: /w /h /q /e /s /t, a dot or two; ~ ties on.</p>
+      <p class="pencil-quiet pencil-hint">Notes as C4 Db5 F#3, a rest as r, a chord as [C4 E4 G4]; the length after a slash: /w /h /q /e /s /t, a dot or two; ~ ties on. A second voice on the staff goes after a |, and s is a silent space (s/h: half a bar of nothing before a voice comes in).</p>
       <p id="pencil-error" class="pencil-error" role="alert"></p>
       <div class="pencil-actions"><button type="button" class="btn" id="pencil-cancel">Cancel</button>
         <button type="button" class="btn primary" id="pencil-apply" ${voices.length ? "disabled" : ""}>Apply</button></div></form>`;

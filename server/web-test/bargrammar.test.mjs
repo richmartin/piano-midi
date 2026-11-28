@@ -1,7 +1,7 @@
 // The bar editor's arithmetic (web/bargrammar.js), a port of Saxy's barGrammar.ts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beatsOf, beatsLine, tokensOf, meterBeats } from "../web/bargrammar.js";
+import { beatsOf, beatsLine, tokensOf, meterBeats, voicesOf } from "../web/bargrammar.js";
 
 test("lengths add up in the meter's beats", () => {
   for (const [text, meter, beats] of [
@@ -26,6 +26,16 @@ test("the line under the field", () => {
 import { readFileSync } from "node:fs";
 test("Saxy's table of beats cases", () => {
   const { cases } = JSON.parse(readFileSync(new URL("./beats.json", import.meta.url), "utf8"));
-  assert.ok(cases.length >= 21);
-  for (const c of cases) assert.equal(beatsOf(c.text, c.meter) ?? null, c.beats, `${JSON.stringify(c.text)} in ${c.meter}`);
+  assert.ok(cases.length >= 39);
+  for (const c of cases) {
+    const say = `${JSON.stringify(c.text)} in ${c.meter}`;
+    if ("voices" in c) assert.deepEqual(voicesOf(c.text, c.meter).map(b => b ?? null), c.voices, say);
+    else assert.equal(beatsOf(c.text, c.meter) ?? null, c.beats, say);
+  }
+});
+
+test("the line under the field, with voices", () => {
+  assert.equal(beatsLine("C4/h D4/h | s/h E4/q", "4/4"), "4/4 · 4 + 3 beats so far, voice by voice");
+  assert.equal(beatsLine("C4/w | ", "4/4"), "4/4 · can’t add this up yet");
+  assert.equal(beatsLine("C3/h s/h", "4/4"), "4/4 · 4 beats so far");
 });

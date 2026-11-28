@@ -256,8 +256,10 @@ func TestRealRefusalsComeWithTheirCodeAndWords(t *testing.T) {
 	fault(t, err, "bar editor failed") // a request it can't take is our fault
 }
 
-func TestRealABarSaysWhatARewriteWouldTakeFromIt(t *testing.T) {
-	// The gate for piano music (the store refuses to rewrite a bar that would lose a voice).
+func TestRealASecondVoiceIsReadAndKept(t *testing.T) {
+	// What opens piano music to the editor: a staff's voices are read side by side ("A | B") and a
+	// rewrite keeps the ones typed, so nothing is lost and the store's gate on a lost voice stays shut
+	// only for bars with more voices than the grammar holds.
 	real(t)
 	score := realScore()
 	if loses, _ := ask(t, "measure", F{"musicxml": score, "part": "P1", "n": "1"})["loses"].([]any); len(loses) != 0 {
@@ -269,12 +271,23 @@ func TestRealABarSaysWhatARewriteWouldTakeFromIt(t *testing.T) {
 	if two == score {
 		t.Fatal("the second voice wasn't added")
 	}
-	loses, _ := ask(t, "measure", F{"musicxml": two, "part": "P1", "n": "1"})["loses"].([]any)
-	found := false
-	for _, l := range loses {
-		found = found || reflect.DeepEqual(l, map[string]any{"what": "voice", "staff": 1.0, "count": 1.0})
+	bar := ask(t, "measure", F{"musicxml": two, "part": "P1", "n": "1"})
+	if staves, _ := bar["staves"].([]any); len(staves) != 2 || staves[0] != "D5/w | A4/w" {
+		t.Fatalf("the two voices as read: %v", bar["staves"])
 	}
-	if !found {
-		t.Fatalf("the lost voice isn't said: %v", loses)
+	for _, l := range asList(bar["loses"]) {
+		if m, _ := l.(map[string]any); m["what"] == "voice" {
+			t.Fatalf("two voices on a staff are kept, yet it says one is lost: %v", bar["loses"])
+		}
 	}
+	made := ask(t, "rewrite", F{"musicxml": two, "part": "P1", "n": "1", "staves": []string{"E5/w | A4/h B4/h", "D3/w"}})
+	again := ask(t, "measure", F{"musicxml": made["musicxml"], "part": "P1", "n": "1"})
+	if staves, _ := again["staves"].([]any); len(staves) != 2 || staves[0] != "E5/w | A4/h B4/h" {
+		t.Fatalf("both voices as rewritten: %v", again["staves"])
+	}
+}
+
+func asList(v any) []any {
+	l, _ := v.([]any)
+	return l
 }

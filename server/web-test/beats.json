@@ -1,5 +1,5 @@
 {
-  "about": "What one staff's line in the bar grammar adds up to, in the meter's beats. beats null = the line cannot be added up (yet). Read by the Go package's test, Saxy's page (barGrammar.test.ts) and the piano's page, so the three never drift.",
+  "about": "What one staff's line in the bar grammar adds up to, in the meter's beats. beats null = the line cannot be added up (yet). A line of several voices (separated by |) states \"voices\" instead of \"beats\": one sum per voice, null for a voice that cannot be added up (an empty voice among others is null). A case has beats or voices, never both. s is a silent space and counts like a rest. Read by the Go package's test, Saxy's page (barGrammar.test.ts) and the piano's page, so the three never drift.",
   "cases": [
     {"text": "C4/q D4/q E4/q F4/q", "meter": "4/4", "beats": 4},
     {"text": "C4/q D4 E4 F4", "meter": "4/4", "beats": 4},
@@ -21,6 +21,24 @@
     {"text": "H4/q", "meter": "4/4", "beats": null},
     {"text": "C9/q", "meter": "4/4", "beats": null},
     {"text": "C4/q...", "meter": "4/4", "beats": null},
-    {"text": "C4/q [E4", "meter": "4/4", "beats": null}
+    {"text": "C4/q [E4", "meter": "4/4", "beats": null},
+    {"text": "s/h C4/q D4/q", "meter": "4/4", "beats": 4},
+    {"text": "s/s", "meter": "4/4", "beats": 0.25},
+    {"text": "C4/s s", "meter": "4/4", "beats": 0.5},
+    {"text": "S/q c4/Q s/H", "meter": "4/4", "beats": 4},
+    {"text": "C4/q s/q. D4/e s/h", "meter": "6/8", "beats": 10},
+    {"text": "s", "meter": "4/4", "beats": null},
+    {"text": "C4/h s/h~", "meter": "4/4", "beats": null},
+    {"text": "[C4 s]/w", "meter": "4/4", "beats": null},
+    {"text": "C4/h D4/h | s/h E4/q", "meter": "4/4", "voices": [4, 3]},
+    {"text": "C5/w|E4/w", "meter": "4/4", "voices": [4, 4]},
+    {"text": "C5/q.  |  s/e G3/q  | r/q.", "meter": "6/8", "voices": [3, 3, 3]},
+    {"text": "C4/w | D4/w | E4/w | F4/w", "meter": "4/4", "voices": [4, 4, 4, 4]},
+    {"text": "C4/w | D4 E4/h", "meter": "4/4", "voices": [4, null]},
+    {"text": "C4/w | ", "meter": "4/4", "voices": [4, null]},
+    {"text": " | C4/w", "meter": "4/4", "voices": [null, 4]},
+    {"text": "C4/w || D4/w", "meter": "4/4", "voices": [4, null, 4]},
+    {"text": "C4/x | D4/h", "meter": "4/4", "voices": [null, 2]},
+    {"text": "[C4 E4]/h~ [C4 E4]/h | s/s G3/s s/e s/h.", "meter": "4/4", "voices": [4, 4]}
   ]
 }
