@@ -1114,7 +1114,7 @@ const sheet = (() => {
       img.onerror = () => q("#pencil-print").remove();
     }
     engraveBar(q("#pencil-read"), bar.musicxml);
-    let timer = 0, turn = 0;
+    let timer = 0, turn = 0, drawn = false;
     fields.forEach((f, i) => (f.oninput = () => {
       q(`#pencil-beats-${i + 1}`).textContent = beatsLine(f.value, bar.meter);
       clearTimeout(timer);
@@ -1122,7 +1122,9 @@ const sheet = (() => {
         const mineTurn = ++turn, r = await ask("score_bar_preview", { id, part, n: String(n), staves: typed() });
         if (mineTurn !== turn || !dlg.isConnected) return;
         q("#pencil-error").textContent = r.ok ? "" : r.error || "That didn't work";
-        if (r.ok) { q("#pencil-read-cap").textContent = "As you type it"; engraveBar(q("#pencil-read"), r.musicxml); }
+        // (a line that can't be written is not drawn: the picture says which bar it still shows)
+        if (r.ok) { drawn = true; q("#pencil-read-cap").textContent = "As you type it"; engraveBar(q("#pencil-read"), r.musicxml); }
+        else q("#pencil-read-cap").textContent = (drawn ? "As you last typed it" : "As read") + " · what you have typed can’t be drawn yet (see below)";
       }, 300);
     }));
     q("#pencil-apply").onclick = async () => {

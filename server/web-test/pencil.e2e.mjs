@@ -53,6 +53,8 @@ test("the beats add up as you type, and what can't be written is refused in the 
   await pencil.getByLabel("Right hand").fill("E5/h");
   assert.equal(await pencil.locator("#pencil-beats-1").textContent(), "4/4 · 2 beats so far");
   await pencil.locator("#pencil-error").filter({ hasText: "staff 1 adds up to 2 beats of 4" }).waitFor();
+  // the picture still shows the bar as read, and says so: a changed note is not "not working"
+  await pencil.locator("#pencil-read-cap").filter({ hasText: "As read · what you have typed can’t be drawn yet" }).waitFor();
   await pencil.getByRole("button", { name: "Apply" }).click();
   await pencil.locator("#pencil-error").filter({ hasText: "staff 1 adds up to 2 beats of 4" }).waitFor();
   assert.ok(await pencil.isVisible(), "a refused bar stays open");
