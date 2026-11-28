@@ -58,6 +58,15 @@ test("a hand, a key and a speed chosen before playing are how it starts", async 
 test("the page follows the playing: the bar, the sounding notes, and the player's own hand", async () => {
   await until("bar 1 to be marked", async () => (await page.locator("#sheet-paper").getAttribute("data-bar")) === "1");
   assert.equal(await page.locator("#sheet-bar").isVisible(), true);
+  // the line is at the note being played, not in the clef and time signature the first bar begins with
+  const where = await page.evaluate(() => {
+    const bar = document.querySelector("#sheet-bar"), head = document.querySelector("#zn2 .notehead") || document.querySelector("#zn2");
+    const b = bar.getBoundingClientRect(), at = parseFloat(getComputedStyle(bar).getPropertyValue("--at")) / 100;
+    return { line: b.left + b.width * at, note: head.getBoundingClientRect().left, barLeft: b.left, playing: document.querySelector("#sheet-paper").dataset.bar };
+  });
+  assert.equal(where.playing, "1");
+  assert.ok(where.note - where.barLeft > 40, "bar 1 begins with a clef and a time signature");
+  assert.ok(where.line >= where.note - 3, `the line is at ${Math.round(where.line)}, left of the note at ${Math.round(where.note)}`);
   await until("the left hand's first note to light", () => page.locator("#zn2.sounding").count());
   assert.equal(await page.locator("#zn1.sounding").count(), 1);       // the player's note lights too, in its own colour
   await until("bar 2 to be marked", async () => (await page.locator("#sheet-paper").getAttribute("data-bar")) === "2");

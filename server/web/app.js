@@ -580,7 +580,7 @@ function search(q) {
 }
 
 // --- scores: sheet music the piano learns to play (pianod's scores.py; Zeus reads and performs it) ---
-const SCORE_STATE = { queued: "Waiting", converting: "Learning it…", ready: "Ready", failed: "Didn't work" };
+const SCORE_STATE = { queued: "Waiting", converting: "Interpreting…", ready: "Ready", failed: "Didn't work" };
 let scoresTimer;
 
 async function scores() {
@@ -658,7 +658,7 @@ async function shelfTop() {
 function itemRow(r, i) {
   const act = r.have && r.have_state === "ready" ? `<a class="btn" href="#/score/${esc(r.have)}">Open</a>`
     : r.have && r.have_state === "failed" ? `<a class="btn" href="#/scores">Didn't work</a>`
-    : r.have ? `<span class="badge learning">Learning…</span>`
+    : r.have ? `<span class="badge learning">Interpreting…</span>`
     : r.auto ? `<button class="btn primary" data-add="${i}">Perform</button>`
     : `<a class="btn" href="${esc(r.page)}" target="_blank" rel="noopener">On ${esc(SOURCE_NAMES[r.source] || "its page")} ↗</a>`;
   return `<li class="work score" data-i="${i}">
@@ -673,7 +673,7 @@ function bindItems(box, rs, again) {
   box.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
     b.disabled = true;
     const r = await api("score_import", { item: rs[+b.dataset.add] });
-    if (r) { toast(`“${r.score.title}” is being learnt`); again(); }
+    if (r) { toast(`“${r.score.title}” is being interpreted`); again(); }
     else b.disabled = false;
   });
 }
@@ -832,7 +832,7 @@ const sheet = (() => {
     if (!data || !$("#sheet-paper")) { if ($("#sheet-paper")) { $("#sheet-sub").textContent = "This score can't be shown."; $("#sheet-paper").innerHTML = ""; } return; }
     const perf = data.performance;
     cur = { id, data, perf, want: { transpose: 0, speed: 1, hands: perf ? perf.hands.slice() : [] }, drawn: null,
-            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true, edit: false };
+            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true, edit: false, marks: new Map() };
     $("#sheet-title").textContent = data.title;
     $("#sheet-sub").textContent = [data.composer, perf && perf.style === "literal" ? "played exactly as written" : perf ? "played with expression" : null,
       perf && perf.tempo ? `${Math.round(perf.tempo)} beats a minute` : null].filter(Boolean).join(" · ");
@@ -938,7 +938,7 @@ const sheet = (() => {
         }
       }
     };
-    cur.els.clear(); cur.lit.clear(); cur.bar = -1;
+    cur.els.clear(); cur.lit.clear(); cur.bar = -1; cur.marks = new Map();
     shade();
     doubts();
   }
@@ -1119,7 +1119,7 @@ const sheet = (() => {
     const g = cur.printed.get(String(perf.measures[lo]));
     if (g) {
       const r = g.getBoundingClientRect(), p = paper.getBoundingClientRect();
-      const frac = Math.max(0, Math.min(1, (ms - bars[lo]) / Math.max(1, bars[lo + 1] - bars[lo])));
+      const frac = across(lo, ms, g, r);
       bar.hidden = false;
       bar.style.cssText = `left:${r.left - p.left}px;top:${r.top - p.top - 6}px;width:${r.width}px;height:${r.height + 12}px;--at:${(frac * 100).toFixed(1)}%`;
       if (lo !== cur.bar) {
@@ -1142,6 +1142,44 @@ const sheet = (() => {
     }
     for (const id of cur.lit) if (!sounding.has(id)) { const e = el(id); if (e) e.classList.remove("sounding"); cur.lit.delete(id); }
     for (const id of sounding) if (!cur.lit.has(id)) { const e = el(id); if (e) e.classList.add("sounding"); cur.lit.add(id); }
+  }
+
+  // How far across its bar the playing is, as a share of the bar's width: by where the printed notes
+  // are, not by the clock alone. A bar at the start of a line begins with the clef, the key and the
+  // time signature, and a line drawn by time alone runs through those while the first note sounds.
+  // So each moment a note is struck is tied to where that note is printed, and the line moves from
+  // one to the next (and from the last to the bar line).
+  function across(lo, ms, g, r) {
+    const perf = cur.perf, bars = perf.barsMs;
+    let marks = cur.marks.get(lo);
+    if (!marks) {
+      const at = new Map();                          // time a note is struck -> the leftmost notehead struck then
+      for (const n of perf.notes) {
+        if (n[4] !== lo || !n[5]) continue;
+        const e = el(n[5]);
+        if (!e || !g.contains(e)) continue;
+        const head = e.querySelector(".notehead") || e;
+        const x = (head.getBoundingClientRect().left - r.left) / Math.max(1, r.width);
+        if (!at.has(n[0]) || x < at.get(n[0])) at.set(n[0], x);
+      }
+      marks = [...at.entries()].sort((a, b) => a[0] - b[0]);
+      let far = 0;
+      for (const m of marks) { m[1] = Math.max(far, Math.min(1, Math.max(0, m[1]))); far = m[1]; }   // never backwards
+      if (marks.length) {
+        if (marks[0][0] > bars[lo]) marks.unshift([bars[lo], marks[0][1]]);     // until the first note: waiting at it
+        marks.push([bars[lo + 1], 1]);
+      }
+      cur.marks.set(lo, marks);
+    }
+    if (!marks.length) return Math.max(0, Math.min(1, (ms - bars[lo]) / Math.max(1, bars[lo + 1] - bars[lo])));
+    if (ms <= marks[0][0]) return marks[0][1];
+    for (let i = 1; i < marks.length; i++) {
+      if (ms <= marks[i][0]) {
+        const [t0, x0] = marks[i - 1], [t1, x1] = marks[i];
+        return x0 + (x1 - x0) * (ms - t0) / Math.max(1, t1 - t0);
+      }
+    }
+    return 1;
   }
 
   let was = "";
