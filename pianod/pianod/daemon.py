@@ -167,6 +167,19 @@ class Pianod:
 
     # --- state ---------------------------------------------------------------------------
     def state(self) -> dict:
+        st = self._state()
+        if self.link is not None and self.link.piece is not None:
+            # the server's piece is on: what it is and where in the queue are the server's to say
+            q = self.link.queue_state
+            for k in ("id", "title", "movement", "composer", "performer", "roll", "fav", "index", "count", "next_title"):
+                if k in q:
+                    st[k] = q[k]
+            st["id"] = self.link.piece
+        if self.link is not None and self.link.queue_state.get("works"):
+            st["works"] = self.link.queue_state["works"]
+        return st
+
+    def _state(self) -> dict:
         with self.lock:
             cur = self.queue[self.index] if 0 <= self.index < len(self.queue) else None
             return {
@@ -302,7 +315,10 @@ class Pianod:
             LOG.warning("panel: %s", str(req.get("text", ""))[:2000])
             return {"ok": True}
         try:
-            reply = self._handle_fresh(cmd, req)
+            if self._servers(cmd, req):
+                reply = self.link.panel(cmd, {k: v for k, v in req.items() if k != "cmd"})
+            else:
+                reply = self._handle_fresh(cmd, req)
         except (ValueError, OSError, looper.LooperError) as e:
             LOG.warning("%s failed: %s (%s)", cmd, e, _brief_req(req))
             return {"ok": False, "error": str(e), **({"code": e.code} if isinstance(e, bars.BarError) else {})}
@@ -318,6 +334,27 @@ class Pianod:
                        "score_bar", "score_bar_preview"):
             self._push()
         return {"ok": True, **(reply or {})}
+
+    # The library and the queue are the piano server's when this piano is its device (docs/server.md):
+    # what the panel asks about them is passed on and the answer passed back. What stays here is
+    # the piano itself: its volume, calibration, Performance mode and its own takes.
+    BROWSING = {"composers", "works", "pianists", "pianist_works", "collection", "favourites", "shelves", "fav", "queue"}
+    TRANSPORT = {"toggle", "pause", "resume", "stop", "next", "prev", "seek"}
+
+    def _servers(self, cmd, req) -> bool:
+        """Is this one for the server to answer?"""
+        if self.link is None:
+            return False
+        if cmd in self.BROWSING:
+            return True
+        if self.mode != "library" or self._calibrating():
+            return False                                  # the piano is busy with something of its own
+        if cmd == "play":                                 # a take recorded here is played here
+            ids = req.get("ids") or ([req["id"]] if req.get("id") else [])
+            return not (ids and all(str(i).startswith("recording:") for i in ids))
+        if cmd in self.TRANSPORT:                         # for whatever is on: the server's piece, or a take of ours
+            return self.link.piece is not None or not self.queue
+        return False
 
     def _handle_fresh(self, cmd, req):
         """_handle, but a work this mirror hasn't heard of yet is fetched first: the web player

@@ -60,6 +60,7 @@ class Link:
         self.seq = 0
         self.error: str | None = None
         self.connected = False
+        self.queue_state: dict = {}     # the server's own account of what is on here (refresh_queue)
 
     # --- the network ---------------------------------------------------------------------
     def _open(self, path: str, data: bytes | None = None, timeout: float = 20):
@@ -81,6 +82,32 @@ class Link:
             LOG.warning("the server refused a report: %s %s", e.code, e.read()[:200])
         except OSError as e:
             LOG.warning("a report didn't reach the server: %s", e)
+
+    def panel(self, cmd: str, body: dict) -> dict:
+        """One of the panel's library or queue commands, answered by the server (which has the
+        library and the queue; docs/server.md). The reply's own fields, or ValueError with the
+        server's words."""
+        try:
+            with self._open(f"/api/panel/{cmd}", json.dumps(body).encode(), timeout=15) as r:
+                reply = json.load(r)
+        except urllib.error.HTTPError as e:
+            try:
+                reply = json.load(e)
+            except ValueError:
+                reply = {"error": f"the piano server answered {e.code}"}
+        except OSError as e:
+            raise ValueError(f"the piano server isn't answering ({e})") from None
+        if not reply.get("ok"):
+            raise ValueError(reply.get("error") or "the piano server refused")
+        return {k: v for k, v in reply.items() if k != "ok"}
+
+    def refresh_queue(self) -> None:
+        """What the server's queue says is on here (the title, where it is in the queue), for the
+        panel's display. Best effort: the piano plays on without it."""
+        try:
+            self.queue_state = self.panel("state", {}).get("state") or {}
+        except ValueError as e:
+            LOG.warning("couldn't ask the server what is on: %s", e)
 
     # --- what the piano is doing ------------------------------------------------------------
     def quiet(self) -> bool:
@@ -172,6 +199,8 @@ class Link:
         self.player.reshape(transpose=int(cmd.get("transpose") or 0), speed=float(cmd.get("speed") or 1.0))
         if cmd.get("at"):
             self.player.seek(float(cmd["at"]))
+        self.queue_state = {"id": self.piece, "title": cmd.get("title"), "composer": cmd.get("composer")}
+        self.refresh_queue()
         if cmd.get("play"):
             self._play(cmd)
 

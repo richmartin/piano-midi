@@ -513,15 +513,18 @@ def test_the_server_plays_a_piece_here_and_hears_when_it_ends(d):
     from pianod import device
     reports = []
     piece = {"id": "score-x", "duration": 0.05, "hands": [], "events": [[0, "on", 60, 80], [0.04, "off", 60, 0]]}
+    ok(d, "play", ids=["file-id-000001"])                 # something of the piano's own is on
     d.link = device.Link("http://server", "t", d.player, fetch=lambda path: piece, post=reports.append, curfew="",
                          on_load=d._server_took_over)
-    ok(d, "play", ids=["file-id-000001"])                 # something of the piano's own is on
+    d.link.refresh_queue = lambda: None
     d.link.handle({"n": 1, "cmd": "load", "piece": "score-x", "events": "/api/pieces/score-x/events", "title": "X",
                    "duration": 0.05, "at": 0, "transpose": 0, "speed": 1, "hands": None, "play": True})
-    assert d.state()["title"] is None and d.state()["server_piece"] == "score-x"     # the queue is the server's now
+    assert d.state()["title"] == "X" and d.state()["server_piece"] == "score-x" and d.queue == []   # the queue is the server's now
     assert wait_for(lambda: any(r["state"]["ended"] for r in reports))
     assert ("on", 60) in [m[:2] for m in d.out.sent]
-    ok(d, "play", ids=["file-id-000001"])                 # chosen at the piano: the server is told its piece is over
+    d.link.handle({"n": 2, "cmd": "load", "piece": "score-x", "events": "/api/pieces/score-x/events", "title": "X", "play": False})
+    d.queue, d.index = [{"id": "file-id-000001", "title": "Prelude", "composer": "Bach"}], 0
+    d._load_current()                                     # a take chosen at the piano: the server is told its piece is over
     assert d.link.piece is None and reports[-1]["state"]["piece"] is None
 
 
@@ -533,3 +536,54 @@ def test_the_server_cannot_take_the_piano_from_someone_playing_it(d):
     d.mode = "performance"
     d.link.handle({"n": 1, "cmd": "load", "piece": "p", "events": "/api/pieces/p/events", "play": True})
     assert "Performance mode" in reports[-1]["state"]["error"] and not d.player.playing
+
+
+def test_the_panels_library_and_queue_commands_are_the_servers_to_answer(d):
+    from pianod import device
+    asked = []
+
+    class Server(device.Link):
+        def panel(self, cmd, body):
+            asked.append((cmd, body))
+            if cmd == "fav":
+                raise ValueError("no such work 'x'")
+            return {"composers": [["bach", "Bach"]], "next": None} if cmd == "composers" else \
+                {"state": {"id": "file-id-000009", "title": "Aragón", "composer": "Albéniz", "index": 0, "count": 3,
+                           "next_title": "Tango", "works": 799}} if cmd == "state" else {}
+
+    d.link = Server("http://server", "t", d.player, fetch=lambda p: {"duration": 9, "events": [[0, "on", 60, 80], [9, "off", 60, 0]]},
+                    post=lambda r: None, curfew="", on_load=d._server_took_over)
+    assert ok(d, "composers", offset=0, compact=1, rid=7)["composers"] == [["bach", "Bach"]]
+    assert asked[-1] == ("composers", {"offset": 0, "compact": 1, "rid": 7})          # as the panel sent it
+    ok(d, "play", slug="bach", shuffle=True)
+    assert asked[-1] == ("play", {"slug": "bach", "shuffle": True}) and not d.player.playing   # the server sends the piece
+    r = d.handle({"cmd": "fav", "id": "x"})
+    assert r == {"ok": False, "error": "no such work 'x'"}                             # the server's words
+    d.link.handle({"n": 1, "cmd": "load", "piece": "file-id-000009", "events": "/api/pieces/file-id-000009/events",
+                   "title": "Aragón", "composer": "Albéniz", "play": True})
+    st = ok(d, "status")["state"]
+    assert (st["title"], st["composer"], st["index"], st["count"], st["next_title"], st["works"]) == \
+        ("Aragón", "Albéniz", 0, 3, "Tango", 799) and st["playing"]
+    ok(d, "next")
+    assert asked[-1] == ("next", {})
+    ok(d, "volume", v=5)                                   # the piano's own: answered here
+    assert d.player.volume == 5 and asked[-1] == ("next", {})
+
+
+def test_the_pianos_own_takes_and_modes_stay_at_the_piano(d):
+    from pianod import device
+    asked = []
+
+    class Server(device.Link):
+        def panel(self, cmd, body):
+            asked.append(cmd)
+            return {}
+
+    d.link = Server("http://server", "t", d.player, post=lambda r: None, curfew="", on_load=d._server_took_over)
+    r = d.handle({"cmd": "play", "ids": ["recording:nothing"]})
+    assert not r["ok"] and "no such work" in r["error"] and asked == []                # looked for here, not on the server
+    d.queue, d.index = [{"id": "file-id-000001", "title": "Prelude", "composer": "Bach"}], 0
+    d._load_current()                                      # (something of the piano's own is on: a take, say)
+    d.player.play()
+    ok(d, "toggle")
+    assert asked == [] and not d.player.playing            # its own piece: paused here, the server not asked
