@@ -493,3 +493,4 @@ button.status:hover, button.status[aria-expanded="true"] { border-color: var(--l
 .target-opt[data-kind="grand"] .target-note[data-ready="true"] { color: var(--green); }
 .target-more { justify-content: flex-start; color: var(--ivory-2); border-style: dashed; }
 .target-credit { margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
+.ask-fab[hidden] { display: none; }

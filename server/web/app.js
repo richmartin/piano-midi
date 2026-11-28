@@ -806,7 +806,7 @@ const sheet = (() => {
     const hands = cur.perf ? cur.perf.hands : [];
     const pct = Math.round(s.speed * 100);
     box.innerHTML = `
-      <button class="btn primary" id="sheet-play" aria-pressed="${playing}">${playing ? "Pause" : loaded() && st.pos > 0 ? "Carry on" : "Play on the piano"}</button>
+      <button class="btn primary" id="sheet-play" aria-pressed="${playing}">${playing ? "Pause" : loaded() && st.pos > 0 ? "Carry on" : "Play on " + targets.where()}</button>
       ${hands.length ? `<div class="sheet-group" role="group" aria-label="The piano plays">
         <span class="sheet-label">The piano plays</span>
         ${hands.map(h => `<button class="chip hand" data-hand="${h}" aria-pressed="${s.hands.includes(h)}">${handName(h)}</button>`).join("")}
