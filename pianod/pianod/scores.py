@@ -128,11 +128,16 @@ class Scores:
             rec = dict(self.items.get(sid) or {})
         if not rec:
             raise ValueError(f"no such score {sid!r}")
-        try:
-            with open(os.path.join(self.dir, sid, "score.musicxml"), encoding="utf-8") as f:
-                xml = f.read()
-        except OSError:
-            raise ValueError("there is no printed score for this one, only its performance") from None
+        xml = None
+        for name in ("sheet.musicxml", "score.musicxml"):     # Zeus's marked copy, else the score as read
+            try:
+                with open(os.path.join(self.dir, sid, name), encoding="utf-8") as f:
+                    xml = f.read()
+                break
+            except OSError:
+                continue
+        if xml is None:
+            raise ValueError("there is no printed score for this one, only its performance")
         perform = store.read_json(self._perform_path(sid), None)
         return {"id": sid, "title": rec["title"], "composer": rec["composer"], "musicxml": xml,
                 "performance": performance.sheet(perform) if perform else None,
@@ -311,6 +316,8 @@ class Scores:
                 smf.save(self.midi_path(sid) + ".tmp", performance.events(perform), rec["title"])
                 os.replace(self.midi_path(sid) + ".tmp", self.midi_path(sid))
                 store.write_json(self._perform_path(sid), perform)
+                # the copy the performance's note ids point into; score.musicxml stays the reading
+                store.write_bytes(os.path.join(self.dir, sid, "sheet.musicxml"), made["musicxml"].encode("utf-8"))
                 rec.update(sheet=True, hands=performance.hands_of(perform), tempo=perform.get("tempoBpm"),
                            written_tempo=perform.get("writtenTempoBpm"))
             else:

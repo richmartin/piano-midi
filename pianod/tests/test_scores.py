@@ -255,13 +255,16 @@ PERFORM = {"notes": [{"startMs": 0.0, "endMs": 500.0, "pitch": 72, "velocity": 7
            "tempoBpm": 60.0, "writtenTempoBpm": 80.0, "durationMs": 2000.0, "style": "musical"}
 
 
+MARKED = '<score-partwise><note id="zn1"/></score-partwise>'
+
+
 def zeus_like(asked):
     def convert(path, kind, rec, workdir):
         asked.append({k: rec.get(k) for k in ("style", "tempo_scale", "piano_parts")})
         open(os.path.join(workdir, "score.musicxml"), "w").write("<score-partwise/>")
         rec["parts"] = [{"id": "P1", "name": "Voice", "staves": 1}, {"id": "P2", "name": "Piano", "staves": 2}]
         rec.setdefault("piano_parts", ["P2"])
-        return {"musicxml": "<score-partwise/>", "perform": PERFORM}
+        return {"musicxml": MARKED, "perform": PERFORM}      # Zeus's copy: an id on every note
     return convert
 
 
@@ -273,7 +276,8 @@ def test_a_performed_score_keeps_its_print_and_its_clock(root):
     assert r["state"] == "ready" and r["sheet"] and r["hands"] == [1, 2] and r["tempo"] == 60.0
     assert r["duration"] == 1.9                                    # the MIDI pianod wrote from the notes
     sheet = s.sheet(sid)
-    assert sheet["musicxml"] == "<score-partwise/>" and sheet["piano_parts"] == ["P2"]
+    assert sheet["musicxml"] == MARKED and sheet["piano_parts"] == ["P2"]   # the one the notes' ids point into
+    assert open(os.path.join(root, "scores", sid, "score.musicxml")).read() == "<score-partwise/>"   # the reading, as read
     p = sheet["performance"]
     assert p["barsMs"] == [0, 1000, 2000] and p["measures"] == [1, 2] and p["hands"] == [1, 2]
     assert p["notes"] == [[0, 500, 72, 1, 0, "zn1"], [1000, 1900, 48, 2, 1, "zn2", ["zn3"]]]
