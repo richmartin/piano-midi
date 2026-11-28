@@ -89,6 +89,10 @@ type Reading struct {
 	Low      any      `json:"low,omitempty"`      // of those, how many the reader doubted
 	Pages    any      `json:"pages"`
 	Notes    []string `json:"notes,omitempty"` // what the reader said of its own reading (a part may be missing, …)
+	// Title and Composer are what the page itself says above the music, exactly as printed, when
+	// it says (Zeus reads them; never guessed). They name a score nobody named when bringing it.
+	Title    string `json:"title,omitempty"`
+	Composer string `json:"composer,omitempty"`
 }
 
 // Layouts is what a printed page can be said to hold, and the hint Zeus's reader is given for
@@ -679,7 +683,8 @@ func (p *Pipeline) musicxml(path, kind string, job *Job, workdir string, end tim
 		if bars := numOr(q, "measures", 0); bars != 0 && numOr(q, "low", 0)/bars > doubtful {
 			job.Warning = "doubtful reading: some bars may be wrong"
 		}
-		job.Reading = &Reading{Measures: q["measures"], Low: q["low"], Pages: read["pages"], Notes: notesOf(read)}
+		job.Reading = &Reading{Measures: q["measures"], Low: q["low"], Pages: read["pages"], Notes: notesOf(read),
+			Title: text(read["title"]), Composer: text(read["composer"])}
 		if err := p.keepReading(read, id, workdir); err != nil {
 			return "", err
 		}

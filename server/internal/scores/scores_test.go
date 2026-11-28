@@ -660,7 +660,8 @@ func TestARecordIsWrittenWithTheKeysThePageReads(t *testing.T) {
 			t.Errorf("a new record has no %q", k)
 		}
 	}
-	if len(fresh) != 14 || fresh["ref"] != nil || fresh["error"] != nil || fresh["duration"] != nil || fresh["composer"] != "Unknown Composer" ||
+	// (fourteen always, and "unnamed": this one was brought with a title and no composer)
+	if len(fresh) != 15 || len(fresh["unnamed"].([]any)) != 1 || fresh["ref"] != nil || fresh["error"] != nil || fresh["duration"] != nil || fresh["composer"] != "Unknown Composer" ||
 		fresh["title"] != "Lied" || fresh["source"] != "upload" || fresh["detail"] != "" || fresh["input"] != "musicxml" {
 		t.Fatalf("a new record is %v", fresh)
 	}
@@ -967,5 +968,42 @@ func TestWhatThePageHoldsIsKeptAndCanBeSaidAgainOnAReimport(t *testing.T) {
 	}
 	if len(s.List()) != 3 {
 		t.Fatalf("a refused upload left something behind: %d scores", len(s.List()))
+	}
+}
+
+func TestAScoreNobodyNamedTakesItsNameFromItsOwnPage(t *testing.T) {
+	read := pipeline.Reading{Pages: 5, Title: "Violin Concerto in B minor Op. 35 No. 2", Composer: "O. Rieding (1840-1918)"}
+	s := New(t.TempDir(), func(path, kind string, job *pipeline.Job, workdir string) (pipeline.Result, error) {
+		r := read
+		job.Reading = &r
+		return pipeline.Result{MusicXML: "<score-partwise/>", Perform: lied()}, nil
+	})
+	blank, err := s.AddUpload("op35.pdf", []byte("%PDF-1.4"), Item{})
+	ok(t, err)
+	if blank.Title != "op35" || len(blank.Unnamed) != 2 {
+		t.Fatalf("until it is read it goes by its file's name: %+v", blank)
+	}
+	named, err := s.AddUpload("scan.pdf", []byte("%PDF-1.4"), Item{Title: "My own title", Composer: "Rieding, Oskar"})
+	ok(t, err)
+	half, err := s.AddUpload("x.pdf", []byte("%PDF-1.4"), Item{Composer: "Somebody"})
+	ok(t, err)
+	for s.Step() {
+	}
+	got, _ := s.Get(blank.ID)
+	if got.Title != "Violin Concerto in B minor Op. 35 No. 2" || got.Composer != "O. Rieding" || len(got.Unnamed) != 0 {
+		t.Fatalf("named from the page: %q by %q (%v)", got.Title, got.Composer, got.Unnamed)
+	}
+	if got, _ := s.Get(named.ID); got.Title != "My own title" || got.Composer != "Rieding, Oskar" {
+		t.Fatalf("what a person typed was replaced: %+v", got)
+	}
+	if got, _ := s.Get(half.ID); got.Title != read.Title || got.Composer != "Somebody" {
+		t.Fatalf("only what was not given is taken from the page: %+v", got)
+	}
+	read = pipeline.Reading{Pages: 1} // a page that says nothing above the music
+	silent, err := s.AddUpload("mystery.pdf", []byte("%PDF-1.4"), Item{})
+	ok(t, err)
+	s.Step()
+	if got, _ := s.Get(silent.ID); got.Title != "mystery" || len(got.Unnamed) != 2 {
+		t.Fatalf("with nothing printed it keeps the file's name: %+v", got)
 	}
 }

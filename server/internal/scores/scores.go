@@ -91,6 +91,9 @@ type Record struct {
 	Refresh      bool        `json:"refresh,omitempty"`     // waiting to be performed again
 	Edited       [][2]string `json:"edited,omitempty"`      // the bars corrected by hand: [part, number]
 	Performance  any         `json:"performance,omitempty"` // a handoff's own note of how it was made
+	// Unnamed says which of the title and composer nobody gave when the score was brought ("title",
+	// "composer"): the page's own, once it has been read, takes their place.
+	Unnamed []string `json:"unnamed,omitempty"`
 }
 
 // Item is a score to import: a search result the server can fetch (Formats: kind -> https URL),
@@ -458,6 +461,28 @@ func (s *Store) composer(name string) string {
 	return name
 }
 
+var printedDates = regexp.MustCompile(`\s*\([^)]*\d[^)]*\)\s*$`) // "(1840-1918)" after a printed name
+
+// nameFromThePage gives a score nobody named the title and composer its own page prints, once
+// Zeus has read them. What a person typed is never replaced.
+func (s *Store) nameFromThePage(r *Record) {
+	if r.Reading == nil || len(r.Unnamed) == 0 {
+		return
+	}
+	var still []string
+	for _, what := range r.Unnamed {
+		switch {
+		case what == "title" && strings.TrimSpace(r.Reading.Title) != "":
+			r.Title = cut(r.Reading.Title, "Untitled", 120)
+		case what == "composer" && strings.TrimSpace(r.Reading.Composer) != "":
+			r.Composer = s.composer(printedDates.ReplaceAllString(r.Reading.Composer, ""))
+		default:
+			still = append(still, what)
+		}
+	}
+	r.Unnamed = still
+}
+
 func (s *Store) accepts(kind string) bool {
 	for _, k := range s.Accepts {
 		if k == kind {
@@ -552,11 +577,29 @@ func (s *Store) AddUpload(name string, data []byte, meta Item) (Record, error) {
 	if dot := strings.LastIndex(name, "."); dot >= 0 {
 		stem, kind = name[:dot], strings.ToLower(name[dot+1:])
 	}
+	var unnamed []string
 	if meta.Title == "" {
 		meta.Title = dashes.ReplaceAllString(stem, " ")
+		unnamed = append(unnamed, "title")
+	}
+	if strings.TrimSpace(meta.Composer) == "" {
+		unnamed = append(unnamed, "composer")
 	}
 	meta.Source = "upload"
-	return s.add(data, kind, meta)
+	rec, err := s.add(data, kind, meta)
+	if err != nil || len(unnamed) == 0 {
+		return rec, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.items[rec.ID]; r != nil {
+		r.Unnamed = unnamed
+		rec.Unnamed = unnamed
+		if err := s.save(); err != nil {
+			return rec, err
+		}
+	}
+	return rec, nil
 }
 
 // AddReady takes a performance made elsewhere (Saxy's "Keep on the piano"), as a MIDI file and
@@ -1028,6 +1071,7 @@ func (s *Store) Step() bool {
 		r.OmrJob, r.PerformJob, r.Reading = rec.OmrJob, rec.PerformJob, rec.Reading
 		r.PerformedAs, r.Revision = rec.PerformedAs, rec.Revision
 		r.Sheet, r.Hands, r.Tempo, r.WrittenTempo = rec.Sheet, rec.Hands, rec.Tempo, rec.WrittenTempo
+		s.nameFromThePage(r)
 		done := s.now()
 		switch {
 		case err == nil:
