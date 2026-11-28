@@ -1,0 +1,26 @@
+{
+  "about": "What one staff's line in the bar grammar adds up to, in the meter's beats. beats null = the line cannot be added up (yet). Read by the Go package's test, Saxy's page (barGrammar.test.ts) and the piano's page, so the three never drift.",
+  "cases": [
+    {"text": "C4/q D4/q E4/q F4/q", "meter": "4/4", "beats": 4},
+    {"text": "C4/q D4 E4 F4", "meter": "4/4", "beats": 4},
+    {"text": "[C3 G3]/q Eb4/e F4/e r/q G4/q~", "meter": "4/4", "beats": 4},
+    {"text": "C4/h. r/q", "meter": "4/4", "beats": 4},
+    {"text": "C4/q.. D4/s E4/h", "meter": "4/4", "beats": 4},
+    {"text": "C4/w", "meter": "4/4", "beats": 4},
+    {"text": "C4/w", "meter": "2/2", "beats": 2},
+    {"text": "C4/q. D4/q.", "meter": "6/8", "beats": 6},
+    {"text": "C4/e D4/e E4/e", "meter": "3/8", "beats": 3},
+    {"text": "C4/q D4/q", "meter": "4/4", "beats": 2},
+    {"text": "C4/q D4/q E4/q F4/q G4/e", "meter": "4/4", "beats": 4.5},
+    {"text": "c4/Q DB5/e f#3/E", "meter": "4/4", "beats": 2},
+    {"text": "C4/t D4/t", "meter": "4/4", "beats": 0.25},
+    {"text": "F##4/q Bbb3/q Bn3/h", "meter": "4/4", "beats": 4},
+    {"text": "", "meter": "4/4", "beats": 0},
+    {"text": "C4 D4/q", "meter": "4/4", "beats": null},
+    {"text": "C4/x", "meter": "4/4", "beats": null},
+    {"text": "H4/q", "meter": "4/4", "beats": null},
+    {"text": "C9/q", "meter": "4/4", "beats": null},
+    {"text": "C4/q...", "meter": "4/4", "beats": null},
+    {"text": "C4/q [E4", "meter": "4/4", "beats": null}
+  ]
+}

@@ -403,9 +403,10 @@ Two shelves, kept apart on purpose: **recordings** (MIDI of someone's playing, t
   bar into it and splicing a retyped bar back into the MusicXML are Saxy's `barpencil`: a Go package
   and CLI in the saxy repo (`backend/barpencil`), agreed with the Saxy agent 2026-11-28. pianod shells
   out to it (`bars.ask`): strict JSON on stdin, JSON on stdout, exit 1 with `{error:{code,message}}`
-  for a refusal (`bad_bar`, `bad_ref`, `bar_unwritable`, `bad_score`). The binary is built from a
-  pinned saxy commit and sits at `pianod/bin/barpencil` (not in git); without it the page doesn't
-  offer the editor. The tests use stand-ins to the same contract (`pianod/tests/fake_barpencil.py`,
+  for a refusal (`bad_bar`, `bad_ref`, `bar_unwritable`, `bad_score`). `image/build-barpencil.sh [arch]` builds it from the saxy2 repo at the commit in
+  `.barpencil-version` into `pianod/bin/barpencil` (not in git); without it the page doesn't offer the
+  editor. `pianod/tests/test_barpencil_real.py` holds the contract to the real program, and
+  `web-test/beats.json` is Saxy's table of beats cases, which `web/bargrammar.js` passes too. The tests use stand-ins to the same contract (`pianod/tests/fake_barpencil.py`,
   `web-test/fake_barpencil.py`); the grammar's own tests are Saxy's.
 - **What pianod keeps of a reading** (pipeline `_keep_reading`): `reading.json` (Zeus's omr job, each
   bar's box on its page, the reader's confidence and its reasons) and `pages/<n>.png` (Zeus keeps the

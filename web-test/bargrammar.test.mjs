@@ -20,3 +20,12 @@ test("the line under the field", () => {
   assert.deepEqual(tokensOf("[C4 E4]/q~ r"), ["[C4 E4]/q~", "r"]);
   assert.equal(meterBeats("6/8"), 6);
 });
+
+// Saxy's table of cases (saxy2: backend/barpencil/testdata/beats.json, copied here by
+// image/build-barpencil.sh at the pinned commit): its Go grammar, its page and this page all pass it.
+import { readFileSync } from "node:fs";
+test("Saxy's table of beats cases", () => {
+  const { cases } = JSON.parse(readFileSync(new URL("./beats.json", import.meta.url), "utf8"));
+  assert.ok(cases.length >= 21);
+  for (const c of cases) assert.equal(beatsOf(c.text, c.meter) ?? null, c.beats, `${JSON.stringify(c.text)} in ${c.meter}`);
+});
