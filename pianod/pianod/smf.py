@@ -37,6 +37,7 @@ class Event(NamedTuple):
     time: float                # seconds from the start
     a: int                     # note, or controller number
     b: int = 0                 # velocity, or controller value
+    fig: int = 0               # not 0: one piece of an ornament played out; a figure's pieces share a number
 
 
 def load(path: str) -> tuple[list[Event], float]:

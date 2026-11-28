@@ -22,9 +22,9 @@ var perform = &Perform{
 func TestEventsAreInPlayingOrderAndCarryTheirStaff(t *testing.T) {
 	got := Events(perform)
 	want := []Event{
-		{CC, 0, 64, 127, 0}, {On, 0, 72, 127, 1}, // pedal before the strike; velocity kept in range
-		{Off, 0.5, 72, 0, 1}, {CC, 0.5, 64, 0, 0}, // release before the pedal
-		{On, 1, 48, 50, 2}, {Off, 1.9, 48, 0, 2},
+		{CC, 0, 64, 127, 0, 0}, {On, 0, 72, 127, 1, 0}, // pedal before the strike; velocity kept in range
+		{Off, 0.5, 72, 0, 1, 0}, {CC, 0.5, 64, 0, 0, 0}, // release before the pedal
+		{On, 1, 48, 50, 2, 0}, {Off, 1.9, 48, 0, 2, 0},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v\nwant %v", got, want)
@@ -64,5 +64,30 @@ func TestANoteEndingAsTheNextOfItsPitchBeginsIsReleasedFirst(t *testing.T) {
 	got := Events(p)
 	if len(got) != 4 || got[1].Kind != Off || got[1].Time != 0.5 || got[2].Kind != On || got[2].Time != 0.5 {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestThePiecesOfAnOrnamentShareAFigureNumber(t *testing.T) {
+	// Zeus's inverted mordent in "Gute Nacht", bar 5: three performed notes on one printed note.
+	p := &Perform{Notes: []Note{
+		{StartMs: 11494, EndMs: 11782, Pitch: 65, Velocity: 48, Staff: ip(1), ScoreNoteID: "zn407"},
+		{StartMs: 11809.2, EndMs: 11879.2, Pitch: 64, Velocity: 45, Staff: ip(1), ScoreNoteID: "zn408", Ornament: "inverted-mordent"},
+		{StartMs: 11879.2, EndMs: 11949.2, Pitch: 65, Velocity: 45, Staff: ip(1), ScoreNoteID: "zn408", Ornament: "inverted-mordent"},
+		{StartMs: 11949.2, EndMs: 12093.4, Pitch: 64, Velocity: 45, Staff: ip(1), ScoreNoteID: "zn408", Ornament: "inverted-mordent"},
+		{StartMs: 13000, EndMs: 13100, Pitch: 70, Velocity: 45, Staff: ip(1), ScoreNoteID: "zn500", Ornament: "trill-mark"},
+	}}
+	got := Events(p)
+	figs := map[int]int{}
+	for _, e := range got {
+		if e.Kind == On {
+			figs[e.Figure]++
+		}
+	}
+	if figs[0] != 1 || figs[1] != 3 || figs[2] != 1 || len(figs) != 3 {
+		t.Fatalf("figures by number: %v", figs)
+	}
+	b, _ := json.Marshal(got[2]) // the first E of the mordent
+	if string(b) != `[11.8092,"on",64,45,1,1]` {
+		t.Fatalf("wire form %s", b)
 	}
 }

@@ -321,3 +321,56 @@ class TestAdjacentNotes:
         for i in range(7):
             assert ons[i + 1].time - offs[i].time >= cal.mr(60) - 1e-9
             assert offs[i].time >= ons[i].time + cal.l_on(60, ons[i].b) - 1e-9
+
+
+class TestFigures:
+    """An ornament's notes as one figure: opened out evenly when a key cannot repeat fast enough."""
+
+    def mordent(self):
+        return [Event("on", 11.809, 64, 45, 1), Event("off", 11.879, 64, 0, 1), Event("on", 11.879, 65, 45, 1),
+                Event("off", 11.949, 65, 0, 1), Event("on", 11.949, 64, 45, 1), Event("off", 12.093, 64, 0, 1),
+                Event("on", 12.118, 62, 43), Event("off", 12.400, 62)]
+
+    def lands(self, cal, r, key):
+        return [round(s.time + cal.l_on(key, s.b), 4) for s in r if s.a == key and s.kind == "on"]
+
+    def test_plain_the_repeat_is_late_and_the_figure_limps(self):
+        cal = Calibration()
+        cal.figures = "plain"
+        r = cal.render(self.mordent(), lambda v: 58.0)
+        e1, e2 = self.lands(cal, r, 64)
+        [f] = self.lands(cal, r, 65)
+        assert e1 == pytest.approx(11.809) and f == pytest.approx(11.879) and e2 > 11.949 + 0.02      # short, then long
+
+    def test_even_the_figure_is_opened_out_just_enough_and_keeps_its_bounds(self):
+        cal = Calibration()
+        cal.figures = "even"
+        r = cal.render(self.mordent(), lambda v: 58.0)
+        e1, e2 = self.lands(cal, r, 64)
+        [f] = self.lands(cal, r, 65)
+        assert e1 == pytest.approx(11.809)                                   # it begins where it was written
+        assert f - e1 == pytest.approx(e2 - f, abs=0.002)                    # and its notes are evenly spaced
+        on2 = [s for s in r if s.a == 64 and s.kind == "on"][1]
+        need = cal.l_on(64, on2.b) + cal.mr(64)
+        assert e2 - e1 == pytest.approx(need + 0.005, abs=0.002)             # opened out by just enough for the key
+        offs = [s for s in r if s.a == 64 and s.kind == "off"]
+        assert offs[-1].sound == 12.093 and e2 <= 12.093 - 0.06              # it ends where it was written
+        [d] = self.lands(cal, r, 62)
+        assert d == pytest.approx(12.118)                                    # and the next note is untouched
+        assert [s.kind for s in r if s.a == 64] == ["on", "off", "on", "off"]
+        assert [s.kind for s in r if s.a == 65] == ["on", "off"]
+
+    def test_a_figure_with_no_room_is_left_to_the_repeat_rule_and_one_that_needs_none_is_untouched(self):
+        cal = Calibration()
+        cal.figures = "even"
+        tight = [Event("on", 1.0, 64, 45, 1), Event("off", 1.03, 64, 0, 1), Event("on", 1.03, 65, 45, 1),
+                 Event("off", 1.06, 65, 0, 1), Event("on", 1.06, 64, 45, 1), Event("off", 1.10, 64, 0, 1)]
+        plain = Calibration()
+        plain.figures = "plain"
+        assert cal.render(tight, lambda v: 58.0) == plain.render(tight, lambda v: 58.0)
+        slow = [Event("on", 1.0, 64, 45, 1), Event("off", 1.4, 64, 0, 1), Event("on", 1.4, 65, 45, 1),
+                Event("off", 1.8, 65, 0, 1), Event("on", 1.8, 64, 45, 1), Event("off", 2.4, 64, 0, 1)]
+        assert cal.render(slow, lambda v: 58.0) == plain.render(slow, lambda v: 58.0)
+        # notes that are no figure are never moved, however fast
+        loose = [Event(e.kind, e.time, e.a, e.b) for e in self.mordent()]
+        assert cal.render(loose, lambda v: 58.0) == plain.render(loose, lambda v: 58.0)

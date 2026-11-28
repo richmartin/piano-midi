@@ -186,7 +186,8 @@ class Link:
         try:
             got = self.fetch(str(cmd["events"]))
             rows = got["events"]
-            events = [(Event(str(r[1]), float(r[0]), int(r[2]), int(r[3])), int(r[4]) if len(r) > 4 else 0) for r in rows]
+            events = [(Event(str(r[1]), float(r[0]), int(r[2]), int(r[3]), int(r[5]) if len(r) > 5 else 0),
+                       int(r[4]) if len(r) > 4 else 0) for r in rows]
             if not any(e.kind == "on" for e, _ in events):
                 raise ValueError("the piece has no notes")
         except Exception:

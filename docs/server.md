@@ -67,9 +67,11 @@ there is over.
     {"id": "…", "duration": 123.4, "hands": [1, 2],
      "events": [[0, "cc", 64, 127], [0, "on", 72, 96, 1], [0.5, "off", 72, 0, 1], …]}
 
-`[time s, kind, a, b, staff?]`, in playing order (at one instant: release, pedal, then strike).
+`[time s, kind, a, b, staff?, figure?]`, in playing order (at one instant: release, pedal, then strike).
 `on`: a = note, b = velocity 1…127. `off`: a = note. `cc`: a = 64 sustain, 66 sostenuto, 67 soft,
-b = value. `staff` is present on a note that knows which hand it is.
+b = value. `staff` is present on a note that knows which hand it is. `figure`, when
+present (with `staff`, 0 if unknown), numbers the notes of one ornament played out (a mordent's three
+notes, a trill): an instrument may fit the figure to its own action as a whole.
 
 ### Reports
 

@@ -631,3 +631,10 @@ def test_a_volume_set_from_the_server_is_kept_for_the_next_start(d, tmp_path):
     d.link.handle({"n": 1, "cmd": "set", "volume": 51})
     assert d.player.volume == 5
     assert json.loads((tmp_path / "state.json").read_text())["volume"] == 5
+
+
+def test_how_ornaments_are_fitted_can_be_switched_while_the_piano_runs(d):
+    assert ok(d, "figures")["figures"] == "plain"
+    assert ok(d, "figures", mode="even")["figures"] == "even" and d.cal.figures == "even"
+    assert not d.handle({"cmd": "figures", "mode": "fancy"})["ok"]
+    assert not d.handle({"cmd": "figures", "style": "even"})["ok"]

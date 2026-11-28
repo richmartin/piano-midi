@@ -27,12 +27,19 @@ type Event struct {
 	Time  float64
 	A, B  int
 	Staff int
+	// Figure is not 0 on the notes of one ornament played out (a trill, a mordent, grace notes
+	// with their main note): the pieces of one figure share a number. An instrument may then
+	// treat the figure as one thing, e.g. space its strikes as its own action allows.
+	Figure int
 }
 
 // MarshalJSON writes an event compactly, as the devices read it: [time, kind, a, b] and the staff
 // when there is one.
 func (e Event) MarshalJSON() ([]byte, error) {
 	t := math.Round(e.Time*10000) / 10000
+	if e.Figure != 0 {
+		return json.Marshal([]any{t, e.Kind, e.A, e.B, e.Staff, e.Figure})
+	}
 	if e.Staff != 0 {
 		return json.Marshal([]any{t, e.Kind, e.A, e.B, e.Staff})
 	}
@@ -133,6 +140,7 @@ func Events(p *Perform) []Event {
 		return nil
 	}
 	out := make([]Event, 0, 2*len(p.Notes)+len(p.Pedals))
+	figures := map[string]int{} // the printed note a figure decorates -> the figure's number
 	for _, n := range p.Notes {
 		if n.Pitch < 0 || n.Pitch > 127 || n.EndMs <= n.StartMs {
 			continue
@@ -141,11 +149,18 @@ func Events(p *Perform) []Event {
 		if n.Staff != nil {
 			staff = *n.Staff
 		}
-		out = append(out, Event{On, n.StartMs / 1000, n.Pitch, clamp(n.Velocity, 1, 127), staff},
-			Event{Off, n.EndMs / 1000, n.Pitch, 0, staff})
+		figure := 0
+		if n.Ornament != "" && n.ScoreNoteID != "" {
+			if figures[n.ScoreNoteID] == 0 {
+				figures[n.ScoreNoteID] = len(figures) + 1
+			}
+			figure = figures[n.ScoreNoteID]
+		}
+		out = append(out, Event{On, n.StartMs / 1000, n.Pitch, clamp(n.Velocity, 1, 127), staff, figure},
+			Event{Off, n.EndMs / 1000, n.Pitch, 0, staff, figure})
 	}
 	for _, pd := range p.Pedals {
-		out = append(out, Event{CC, pd.AtMs / 1000, pd.CC, clamp(pd.Value, 0, 127), 0})
+		out = append(out, Event{Kind: CC, Time: pd.AtMs / 1000, A: pd.CC, B: clamp(pd.Value, 0, 127)})
 	}
 	Sort(out)
 	return out
