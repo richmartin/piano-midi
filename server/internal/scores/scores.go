@@ -709,7 +709,10 @@ func (s *Store) Refresh(id string, style *string, tempoScale *float64, pianoPart
 // The old score stays until it's removed.
 func (s *Store) Reimport(id string, layout *string) (Record, error) {
 	r, found := s.Get(id)
-	if !found || r.Source == "saxy" || r.Input == "" || r.Input == "mid" {
+	if !found {
+		return Record{}, noSuch(id)
+	}
+	if r.Source == "saxy" || r.Input == "" || r.Input == "mid" {
 		return Record{}, errors.New("only a score the piano sent to the pipeline can be imported again")
 	}
 	data, err := os.ReadFile(filepath.Join(s.dir, id, "input."+r.Input))

@@ -169,15 +169,27 @@ export async function start(opts = {}) {
   const zeus = await standInZeus();
   const data = mkdtempSync(join(tmpdir(), "piano-e2e-")), lib = join(data, "library");
   library(lib); shelf(data, zeus.url);
-  // a port nobody is using (asked of the system, not guessed: a guess once landed on another service)
-  const port = await new Promise(resolve => { const probe = createServer(); probe.listen(0, "127.0.0.1", () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
-  const base = `http://127.0.0.1:${port}`;
-  const server = spawn(build(), [], { stdio: ["ignore", "inherit", "pipe"], env: { ...process.env, PIANO_DATA_DIR: data, PIANO_LIBRARY_DIR: lib, PIANO_HTTP_PORT: String(port),
-    PIANO_ADMIN_USER: ADMIN.username, PIANO_ADMIN_PASSWORD: ADMIN.password, PIANO_DEVICE_TOKEN: DEVICE_TOKEN, PIANO_BASE_URL: base,
-    PIANO_SESSION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef", ZEUS_URL: opts.zeus === false ? "" : zeus.url, ZEUS_TOKEN: "zeus-test-token", PIANO_TEST_SOURCES: zeus.url, BARPENCIL: barpencil } });
-  let log = "";
-  server.stderr.on("data", b => { log += b; });
-  await until("the server to answer", async () => { try { return (await fetch(`${base}/api/health`)).ok; } catch { return false; } }, 20000);
+  // A port nobody is using: asked of the system, and if another test's server takes it in the
+  // moment between asking and starting (several test files start at once), ask again.
+  let server, base, log = "";
+  for (let attempt = 1; ; attempt++) {
+    const port = await new Promise(resolve => { const probe = createServer(); probe.listen(0, "127.0.0.1", () => { const p = probe.address().port; probe.close(() => resolve(p)); }); });
+    base = `http://127.0.0.1:${port}`;
+    log = "";
+    let gone = false;
+    server = spawn(build(), [], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PIANO_DATA_DIR: data, PIANO_LIBRARY_DIR: lib, PIANO_HTTP_PORT: String(port),
+      PIANO_ADMIN_USER: ADMIN.username, PIANO_ADMIN_PASSWORD: ADMIN.password, PIANO_DEVICE_TOKEN: DEVICE_TOKEN, PIANO_BASE_URL: base,
+      PIANO_SESSION_SECRET: "0123456789abcdef0123456789abcdef0123456789abcdef", ZEUS_URL: opts.zeus === false ? "" : zeus.url, ZEUS_TOKEN: "zeus-test-token", PIANO_TEST_SOURCES: zeus.url, BARPENCIL: barpencil } });
+    server.stderr.on("data", b => { log += b; });
+    server.stdout.on("data", b => { log += b; });        // (its log goes to stdout; which server answered is read from it)
+    server.on("exit", () => { gone = true; });
+    const up = await until("the server to answer or give up", async () => {
+      if (gone) return "gone";
+      try { return (await fetch(`${base}/api/health`)).ok && log.includes(`listening on :${port}`) ? "up" : false; } catch { return false; }
+    }, 30000);
+    if (up === "up") break;
+    assert.ok(attempt < 5, `the server would not start:\n${log}`);
+  }
 
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });

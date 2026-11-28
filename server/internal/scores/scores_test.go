@@ -440,7 +440,7 @@ func TestReimportMakesAFreshScoreFromTheStoredFile(t *testing.T) {
 		t.Fatalf("revisions %v", revs)
 	}
 	_, err = s.Reimport("score-nothing", nil)
-	says(t, err, "only a score the piano sent to the pipeline can be imported again")
+	says(t, err, "no such score") // one that was removed is said to be gone, not to be the wrong kind
 	handed, err := s.AddReady(Handoff{Title: "From Saxy"}, []byte("MThd"), nil)
 	ok(t, err)
 	_, err = s.Reimport(handed.ID, nil)
