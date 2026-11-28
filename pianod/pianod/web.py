@@ -36,7 +36,7 @@ COMMANDS = {"status", "play", "toggle", "pause", "resume", "stop", "next", "prev
             "panic", "fav", "favourites", "queue", "shelves", "collection", "sync", "history", "companion",
             "scores", "score_search", "score_import", "score_upload", "score_add", "score_retry", "score_refresh", "score_reimport", "score_sheet",
             "transpose", "speed", "hands", "shelf", "shelf_refresh",
-            "score_bar", "score_bar_preview", "score_bar_write", "score_remove", "figures"}
+            "score_bar", "score_bar_preview", "score_bar_write", "score_remove"}
 MAX_BODY = 60 * 1024 * 1024            # a 40 MB score, base64
 # POST paths that aren't a command's own name
 ROUTES = {"events": "live", "events/cancel": "live_cancel"}
