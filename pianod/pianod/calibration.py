@@ -157,7 +157,10 @@ class Calibration:
         notes: list[list] = []                       # [key, t_on, t_off, ov, pedal]
         open_: dict[int, list] = {}
         pedal = False                                # the sustain pedal, in sound time
-        for e in events:
+        # At one instant a release comes before a strike, whatever order the list has them in: a
+        # note may end at the very moment the next of the same pitch begins, and read the other way
+        # round the new note would be the one ended.
+        for e in sorted(events, key=lambda e: (e.time, e.kind == "on")):
             if e.kind == "cc" and e.a == 64:
                 pedal = e.b >= 64
             elif e.kind == "on":

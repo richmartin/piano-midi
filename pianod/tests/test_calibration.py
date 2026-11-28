@@ -292,3 +292,32 @@ class TestLooperWithCalibration:
         lp.finish_take(now=11.0)
         got = [(e.kind, round(e.time, 6), e.a, e.b) for e in lp.merged_events()]
         assert got == [("on", 0.2, 60, 40), ("off", 0.25, 60, 0)]
+
+
+class TestAdjacentNotes:
+    """Zeus no longer leaves a gap for the key to lift: a note may end at the very millisecond the
+    next note of the same pitch begins. Lifting the key in time is this piano's business."""
+
+    def test_the_first_is_let_go_in_time_for_the_second_and_both_are_on_time(self):
+        cal = Calibration()
+        ev = [Event("on", 1.0, 60, 64), Event("off", 1.5, 60), Event("on", 1.5, 60, 64), Event("off", 2.0, 60)]
+        for order in (ev, [ev[0], ev[2], ev[1], ev[3]]):                     # whichever of the two comes first in the list
+            r = [s for s in cal.render(order, AS_IS) if s.a == 60]
+            assert [s.kind for s in r] == ["on", "off", "on", "off"]
+            on1, off1, on2, off2 = r
+            assert on2.time - off1.time >= cal.mr(60) - 1e-9                 # the key is back up before it goes again
+            assert on2.time + cal.l_on(60, on2.b) == pytest.approx(1.5)      # and the second strikes when written
+            assert off1.time >= on1.time + cal.l_on(60, on1.b) - 1e-9        # the first was not cut before it struck
+            assert on2.sound == 1.5 and off2.sound == 2.0
+
+    def test_a_run_of_repeated_notes_with_no_gaps_all_sound(self):
+        cal = Calibration()
+        ev = []
+        for i in range(8):                                                   # eighths at 120: 250 ms each, back to back
+            ev += [Event("on", 1.0 + i * 0.25, 60, 70), Event("off", 1.25 + i * 0.25, 60)]
+        r = [s for s in cal.render(ev, AS_IS) if s.a == 60]
+        assert [s.kind for s in r] == ["on", "off"] * 8
+        ons, offs = r[0::2], r[1::2]
+        for i in range(7):
+            assert ons[i + 1].time - offs[i].time >= cal.mr(60) - 1e-9
+            assert offs[i].time >= ons[i].time + cal.l_on(60, ons[i].b) - 1e-9

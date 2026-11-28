@@ -56,3 +56,13 @@ func TestSheetIsWhatThePageFollows(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
 }
+
+func TestANoteEndingAsTheNextOfItsPitchBeginsIsReleasedFirst(t *testing.T) {
+	// Zeus leaves no gap for a key to lift (that is the instrument's business), so an end and a
+	// beginning of the same pitch can share a millisecond: every device is sent the release first.
+	p := &Perform{Notes: []Note{{StartMs: 500, EndMs: 1000, Pitch: 60, Velocity: 60}, {StartMs: 0, EndMs: 500, Pitch: 60, Velocity: 60}}}
+	got := Events(p)
+	if len(got) != 4 || got[1].Kind != Off || got[1].Time != 0.5 || got[2].Kind != On || got[2].Time != 0.5 {
+		t.Fatalf("got %v", got)
+	}
+}
