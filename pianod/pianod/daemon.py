@@ -24,7 +24,7 @@ import socket
 import threading
 import time
 
-from . import (bars, calibrate, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
+from . import (bars, calibrate, device, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
                smf, store, web)
 
 LOG = logging.getLogger("pianod")
@@ -36,6 +36,10 @@ SOCK = os.environ.get("PIANO_SOCK", "/run/piano/pianod.sock")
 SYSLOG = os.environ.get("PIANO_SYSLOG", "")
 SERIAL_GLOB = os.environ.get("PIANO_SERIAL", "/dev/serial/by-id/*Adafruit*-if02")
 SERVER_URL = os.environ.get("PIANO_SERVER", "http://piano.fam-mart.in")     # LAN only
+# The piano server this piano is a device of (docs/server.md), and the token it knows the piano by
+# (/var/lib/piano/server.env). Without both, pianod plays only what is asked of it at the piano.
+HUB_URL = os.environ.get("PIANO_HUB", "")
+DEVICE_TOKEN = os.environ.get("PIANO_DEVICE_TOKEN", "")
 PAGE_BYTES = 3000              # the badge drops any line over 4 KB: lists go in pages under it
 
 
@@ -132,6 +136,8 @@ class Pianod:
         self.cal = calibration.load(f"{DATA}/calibration.json")
         self.player = player.Player(self.out, on_event=self.gate.sent, calibration=self.cal)
         self.player.on_ended = self._track_ended
+        self.link = (device.Link(HUB_URL, DEVICE_TOKEN, self.player, on_load=self._server_took_over)
+                     if HUB_URL and DEVICE_TOKEN else None)
         self.looper = looper.Looper(self.out, on_event=self.gate.sent, calibration=self.cal)
         self.live = live.Live(self.out, self.cal, on_event=self.gate.sent)   # Saxy's Band
         self.observer = observe.Observer(DATA, self.cal)
@@ -186,6 +192,8 @@ class Pianod:
                 "hands": self.hands,
                 "playing_hands": self.playing_hands,
                 "midi_out": self.out.connected,
+                "server": bool(self.link and self.link.connected),
+                "server_piece": self.link.piece if self.link else None,
                 "midi_in": self.midi_in is not None,
                 "works": len(self.lib.all_works()),
                 "perf": self.looper.status(),
@@ -211,6 +219,8 @@ class Pianod:
             return False
 
     def _load_current(self) -> None:
+        if self.link is not None:
+            self.link.release()                  # asked for at the piano: what the server had on is over
         cur = self.queue[self.index]
         work = self.lib.work(cur["id"])
         events, duration = smf.load(self.lib.path(work))
@@ -256,8 +266,20 @@ class Pianod:
         self.playing_hands = sorted(set(play))
         self.player.reshape(events=events)
 
+    def _server_took_over(self):
+        """The piano server is loading a piece here (device.py): the queue is the server's now."""
+        with self.lock:
+            if self.mode != "library":
+                raise ValueError("the piano is being played at the keyboard (Performance mode)")
+            self.queue, self.index, self.loaded = [], 0, None
+            self.hands, self.playing_hands = [], []
+
     def _track_ended(self):
         """From the player's worker thread: the piece finished; on to the next."""
+        if self.link is not None and self.link.piece is not None:      # the server's piece: its queue, not ours
+            self.link.ended()
+            self._push()
+            return
         with self.lock:
             if self.mode != "library" or self.index + 1 >= len(self.queue):
                 self._push()
@@ -778,6 +800,8 @@ class Pianod:
         threading.Thread(target=self.lib.measure, daemon=True, name="durations").start()
         threading.Thread(target=self._auto_sync, daemon=True, name="library-sync").start()
         threading.Thread(target=self.scores.run, daemon=True, name="scores").start()
+        if self.link is not None:
+            threading.Thread(target=self.link.run, daemon=True, name="device").start()
         threading.Thread(target=self.shelf.run, daemon=True, name="shelf").start()
         web.serve(self, DATA)
         notify("READY=1")

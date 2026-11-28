@@ -100,3 +100,17 @@ now per target, plus `target` and `ready`.
 
 Commands that are not about a target (`scores`, `score_sheet`, `score_bar`, `shelf`, …) are the
 same as they were on pianod; their fields are in the handlers and their tests.
+
+## Where things stand (2026-11-28)
+
+- **Stage 1, done and deployed:** the server (library, bookshelf, scores, bar editor, play hub) on
+  murdoch, port 8630, family SSO configured; the page chooses a target and can itself be one.
+- **Stage 2a, done, not on the Pi yet:** pianod connects to the server as the grand
+  (`pianod/pianod/device.py`; `PIANO_HUB`, `PIANO_DEVICE_TOKEN`). It still carries its old library,
+  queue, scores and bookshelf beside that, so the panel works as before; a piece chosen at the piano
+  takes the piano back from the server, and the server is told.
+- **Stage 2b, to do:** take the library, queue, scores, bookshelf, Zeus pipeline, bar editor and
+  companion out of pianod; the panel becomes a control surface onto the server for this piano.
+- **Stage 3, to do:** the companion ("Ask the piano"), history and observation on the server; the
+  piano's own keys echoed to the page; Saxy's live band through the server; move the scores and
+  favourites kept on the Pi; stop regenerate_library.py publishing the old static player.

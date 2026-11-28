@@ -23,7 +23,8 @@ Environment=PIANO_ECHO_MS=250
 # Warnings and errors to murdoch's rsyslog too (LAN only; it accepts only the Pi's address):
 # ssh murdoch tail -f /var/log/pianopi/pianod.log
 Environment=PIANO_SYSLOG=192.168.0.51:1514
-# Quiet hours: Saxy's Band (POST /api/events) takes dry runs only (live.py).
+# Quiet hours: Saxy's Band (POST /api/events) takes dry runs only (live.py), and a piece the piano
+# server sends is loaded but not played (device.py).
 Environment=PIANO_CURFEW=22:00-07:00
 # Zeus, the fleet's AI services, never a model directly: the companion (companion.py) asks it what
 # to play, and Scores (pipeline.py) has it read printed music and perform it. The token is
@@ -31,6 +32,12 @@ Environment=PIANO_CURFEW=22:00-07:00
 # matched by piano:<token> in Zeus's ZEUS_TOKENS. Without it both say so and nothing else stops.
 Environment=ZEUS_URL=http://192.168.0.51:8390
 EnvironmentFile=-/var/lib/piano/zeus.env
+# The piano server on murdoch, of which this piano is a device (docs/server.md, device.py): it
+# decides what is played here. The token it knows the piano by is machine-local and never in this
+# repo: PIANO_DEVICE_TOKEN=... in /var/lib/piano/server.env (root, 0600), the same value as in the
+# server's .env.docker. Without it pianod plays only what is asked at the piano.
+Environment=PIANO_HUB=http://192.168.0.51:8630
+EnvironmentFile=-/var/lib/piano/server.env
 
 [Install]
 WantedBy=multi-user.target

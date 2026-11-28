@@ -505,3 +505,31 @@ def test_a_piano_without_the_bar_editor_says_so(d, pencil, monkeypatch):
     monkeypatch.setattr(bars, "BIN", ["/nonexistent/barpencil"])
     r = d.handle({"cmd": "score_bar", "id": pencil, "part": "P1", "n": "1"})
     assert r == {"ok": False, "error": "the bar editor isn't installed on this piano (no barpencil)"}
+
+
+# --- the piano as a device of the piano server (device.py has the rest) --------------------
+
+def test_the_server_plays_a_piece_here_and_hears_when_it_ends(d):
+    from pianod import device
+    reports = []
+    piece = {"id": "score-x", "duration": 0.05, "hands": [], "events": [[0, "on", 60, 80], [0.04, "off", 60, 0]]}
+    d.link = device.Link("http://server", "t", d.player, fetch=lambda path: piece, post=reports.append, curfew="",
+                         on_load=d._server_took_over)
+    ok(d, "play", ids=["file-id-000001"])                 # something of the piano's own is on
+    d.link.handle({"n": 1, "cmd": "load", "piece": "score-x", "events": "/api/pieces/score-x/events", "title": "X",
+                   "duration": 0.05, "at": 0, "transpose": 0, "speed": 1, "hands": None, "play": True})
+    assert d.state()["title"] is None and d.state()["server_piece"] == "score-x"     # the queue is the server's now
+    assert wait_for(lambda: any(r["state"]["ended"] for r in reports))
+    assert ("on", 60) in [m[:2] for m in d.out.sent]
+    ok(d, "play", ids=["file-id-000001"])                 # chosen at the piano: the server is told its piece is over
+    assert d.link.piece is None and reports[-1]["state"]["piece"] is None
+
+
+def test_the_server_cannot_take_the_piano_from_someone_playing_it(d):
+    from pianod import device
+    reports = []
+    d.link = device.Link("http://server", "t", d.player, fetch=lambda path: {"duration": 1, "events": [[0, "on", 60, 80], [1, "off", 60, 0]]},
+                         post=reports.append, curfew="", on_load=d._server_took_over)
+    d.mode = "performance"
+    d.link.handle({"n": 1, "cmd": "load", "piece": "p", "events": "/api/pieces/p/events", "play": True})
+    assert "Performance mode" in reports[-1]["state"]["error"] and not d.player.playing
