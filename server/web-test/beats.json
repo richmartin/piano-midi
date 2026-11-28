@@ -1,5 +1,5 @@
 {
-  "about": "What one staff's line in the bar grammar adds up to, in the meter's beats. beats null = the line cannot be added up (yet). A line of several voices (separated by |) states \"voices\" instead of \"beats\": one sum per voice, null for a voice that cannot be added up (an empty voice among others is null). A case has beats or voices, never both. s is a silent space and counts like a rest. Read by the Go package's test, Saxy's page (barGrammar.test.ts) and the piano's page, so the three never drift.",
+  "about": "What one staff's line in the bar grammar adds up to, in the meter's beats. beats null = the line cannot be added up (yet). A line of several voices (separated by |) states \"voices\" instead of \"beats\": one sum per voice, null for a voice that cannot be added up (an empty voice among others is null). A case has beats or voices, never both. s is a silent space and counts like a rest. A length ending in 3 (/e3) is a triplet length, two thirds of the plain one, never dotted; compare sums with a tolerance (1e-9) for the thirds. The table states sums only: an unfinished triplet has a sum, and refusing it is the server's. Read by the Go package's test, Saxy's page (barGrammar.test.ts) and the piano's page, so the three never drift.",
   "cases": [
     {"text": "C4/q D4/q E4/q F4/q", "meter": "4/4", "beats": 4},
     {"text": "C4/q D4 E4 F4", "meter": "4/4", "beats": 4},
@@ -39,6 +39,23 @@
     {"text": " | C4/w", "meter": "4/4", "voices": [null, 4]},
     {"text": "C4/w || D4/w", "meter": "4/4", "voices": [4, null, 4]},
     {"text": "C4/x | D4/h", "meter": "4/4", "voices": [null, 2]},
-    {"text": "[C4 E4]/h~ [C4 E4]/h | s/s G3/s s/e s/h.", "meter": "4/4", "voices": [4, 4]}
+    {"text": "[C4 E4]/h~ [C4 E4]/h | s/s G3/s s/e s/h.", "meter": "4/4", "voices": [4, 4]},
+    {"text": "C4/e3 D4/e3 E4/e3", "meter": "4/4", "beats": 1},
+    {"text": "C4/e3 D4 E4", "meter": "4/4", "beats": 1},
+    {"text": "C4/q3 D4/e3", "meter": "4/4", "beats": 1},
+    {"text": "C4/h3 D4/h3 E4/h3", "meter": "4/4", "beats": 4},
+    {"text": "C4/w3", "meter": "4/4", "beats": 2.6666666666666665},
+    {"text": "C4/e3", "meter": "4/4", "beats": 0.3333333333333333},
+    {"text": "C4/q D4/e3 E4/e3", "meter": "4/4", "beats": 1.6666666666666665},
+    {"text": "r/e3 s/e3 [C4 E4]/E3~", "meter": "4/4", "beats": 1},
+    {"text": "C4/s3 D4 E4 F4 G4 A4", "meter": "4/4", "beats": 1},
+    {"text": "C4/t3 D4 E4", "meter": "4/4", "beats": 0.25},
+    {"text": "C4/e3 D4 E4", "meter": "6/8", "beats": 2},
+    {"text": "C4/q.3", "meter": "4/4", "beats": null},
+    {"text": "C4/e33", "meter": "4/4", "beats": null},
+    {"text": "C4/e3.", "meter": "4/4", "beats": null},
+    {"text": "C4/3", "meter": "4/4", "beats": null},
+    {"text": "C4/q D4/q | E4/e3 F4 G4 A4/q", "meter": "4/4", "voices": [2, 2]},
+    {"text": "C4/q3 D4 E4 | s/q3 G3/q3 A3", "meter": "2/4", "voices": [2, 2]}
   ]
 }

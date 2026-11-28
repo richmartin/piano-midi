@@ -24,14 +24,24 @@ test("the line under the field", () => {
 // Saxy's table of cases (saxy2: backend/barpencil/testdata/beats.json, copied here by
 // image/build-barpencil.sh at the pinned commit): its Go grammar, its page and this page all pass it.
 import { readFileSync } from "node:fs";
+const near = (a, b) => (a == null || b == null ? a == b : Math.abs(a - b) < 1e-9);       // sums in thirds
+
 test("Saxy's table of beats cases", () => {
   const { cases } = JSON.parse(readFileSync(new URL("./beats.json", import.meta.url), "utf8"));
-  assert.ok(cases.length >= 39);
+  assert.ok(cases.length >= 56);
   for (const c of cases) {
     const say = `${JSON.stringify(c.text)} in ${c.meter}`;
-    if ("voices" in c) assert.deepEqual(voicesOf(c.text, c.meter).map(b => b ?? null), c.voices, say);
-    else assert.equal(beatsOf(c.text, c.meter) ?? null, c.beats, say);
+    if ("voices" in c) {
+      const got = voicesOf(c.text, c.meter).map(b => b ?? null);
+      assert.ok(got.length === c.voices.length && got.every((g, i) => near(g, c.voices[i])), `${say}: ${JSON.stringify(got)} for ${JSON.stringify(c.voices)}`);
+    } else assert.ok(near(beatsOf(c.text, c.meter) ?? null, c.beats), `${say}: ${beatsOf(c.text, c.meter)} for ${c.beats}`);
   }
+});
+
+test("triplets in the line under the field", () => {
+  assert.equal(beatsLine("C4/e3 D4 E4", "4/4"), "4/4 · 1 beat so far");
+  assert.equal(beatsLine("C4/q D4/e3 E4/e3", "4/4"), "4/4 · 1⅔ beats so far");
+  assert.equal(beatsLine("C4/q.3", "4/4"), "4/4 · can’t add this up yet");
 });
 
 test("the line under the field, with voices", () => {

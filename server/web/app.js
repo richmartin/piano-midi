@@ -3,7 +3,7 @@
 // something goes to pianod's API (/api/, which murdoch passes through to the Pi). There is no
 // sound in the browser: the piano is the only output.
 
-import { beatsLine } from "./bargrammar.js";
+import { beatsLine, beatsGlyph } from "./bargrammar.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $("#view");
@@ -979,13 +979,14 @@ const sheet = (() => {
       <h2 id="pencil-title">Bar ${esc(String(n))}${info.name && (cur.data.parts || []).length > 1 ? ` · ${esc(info.name)}` : ""}</h2>
       ${pr ? `<figure id="pencil-print"><figcaption>As printed</figcaption><div class="pencil-crop"><img alt="Bar ${esc(String(n))} on the printed page" src="api/score_page/${encodeURIComponent(id)}/${pr.page}.png"></div></figure>` : ""}
       <figure><figcaption id="pencil-read-cap">As read</figcaption><div id="pencil-read" class="pencil-read"></div></figure>
+      ${typeof bar.barBeats === "number" ? `<p id="pencil-length" class="pencil-warn">As read, this bar is ${esc(beatsGlyph(bar.barBeats))} ${bar.barBeats === 1 ? "beat" : "beats"} long where the time signature has ${esc(String(bar.meter).split("/")[0])}. ${bar.barBeats < Number(String(bar.meter).split("/")[0]) ? "That is right for a pickup or a bar cut short by a repeat; if the print shows a full bar, type it out in full." : "A bar can’t be longer than its time signature: retype it as printed."}</p>` : ""}
       ${bar.print && bar.print.flags.length ? `<p id="pencil-why" class="pencil-quiet">Why it was doubted: ${esc(bar.print.flags.join("; "))}.</p>` : ""}
       ${voices.length ? `<p id="pencil-loses" class="pencil-warn">This bar has more than one voice on a staff. Retyping it here would delete the others, so it can’t be corrected here yet.</p>`
         : lost.length ? `<p id="pencil-loses" class="pencil-warn">Applying keeps the notes you type and the bar’s dynamics and pedal marks, but drops its ${esc(lost.join(", "))}.</p>` : ""}
       ${bar.staves.map((t, i) => `<label class="pencil-staff"><span>${label(i)}</span>
         <input type="text" id="pencil-staff-${i + 1}" value="${esc(t)}" autocomplete="off" autocapitalize="off" spellcheck="false" ${voices.length ? "disabled" : ""}>
         <small id="pencil-beats-${i + 1}">${esc(beatsLine(t, bar.meter))}</small></label>`).join("")}
-      <p class="pencil-quiet pencil-hint">Notes as C4 Db5 F#3, a rest as r, a chord as [C4 E4 G4]; the length after a slash: /w /h /q /e /s /t, a dot or two; ~ ties on. A second voice on the staff goes after a |, and s is a silent space (s/h: half a bar of nothing before a voice comes in).</p>
+      <p class="pencil-quiet pencil-hint">Notes as C4 Db5 F#3, a rest as r, a chord as [C4 E4 G4]; the length after a slash: /w /h /q /e /s /t, a dot or two; ~ ties on. A triplet's length ends in 3 (three /e3 fill a quarter). A second voice on the staff goes after a |, and s is a silent space (s/h: half a bar of nothing before a voice comes in).</p>
       <p id="pencil-error" class="pencil-error" role="alert"></p>
       <div class="pencil-actions"><button type="button" class="btn" id="pencil-cancel">Cancel</button>
         <button type="button" class="btn primary" id="pencil-apply" ${voices.length ? "disabled" : ""}>Apply</button></div></form>`;

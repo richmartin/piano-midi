@@ -3,11 +3,12 @@
 // Saxy's; its barpencil parses the pitches and rewrites the bar, and both pages are held to one
 // table of cases). One staff per line: a note (C4, Db5, F#3), a rest (r), a chord ([C4 E4 G4]),
 // each with a length (/w /h /q /e /s /t, one or two dots) or the previous token's, ~ for a tie; s is a
-// silent space; up to four voices on a staff are separated by |.
+// silent space; up to four voices on a staff are separated by |; a length ending in 3 (/e3) is a triplet's.
 
 const LENGTHS = { w: 1, h: 1 / 2, q: 1 / 4, e: 1 / 8, s: 1 / 16, t: 1 / 32 };
 // a note, a rest (r), a chord; or a silent space (s: time passes, nothing is printed), which cannot be tied
-const TOKEN = /^(?:(?:[a-g](?:##|bb|#|b|n)?[0-8]|r|\[(?:\s*[a-g](?:##|bb|#|b|n)?[0-8])+\s*\])(?:\/([whqest])(\.{0,2}))?~?|s(?:\/([whqest])(\.{0,2}))?)$/i;
+// (a length: its letter, then up to two dots, or a 3 for a triplet: two thirds of the plain length)
+const TOKEN = /^(?:(?:[a-g](?:##|bb|#|b|n)?[0-8]|r|\[(?:\s*[a-g](?:##|bb|#|b|n)?[0-8])+\s*\])(?:\/([whqest])(\.{1,2}|3)?)?~?|s(?:\/([whqest])(\.{1,2}|3)?)?)$/i;
 const GLYPHS = [[1 / 8, "⅛"], [1 / 4, "¼"], [1 / 3, "⅓"], [3 / 8, "⅜"], [1 / 2, "½"], [5 / 8, "⅝"], [2 / 3, "⅔"], [3 / 4, "¾"], [7 / 8, "⅞"]];
 
 /** The tokens of one voice: whitespace splits, but a chord stays whole with its length and tie. */
@@ -31,11 +32,11 @@ export function beatsOf(text, meter) {
   for (const tok of tokensOf(text)) {
     const t = TOKEN.exec(tok);
     if (!t) return undefined;
-    const letter = t[1] || t[3], dots = (t[2] || t[4] || "").length;
+    const letter = t[1] || t[3], mark = t[2] || t[4] || "";
     let length = last;
     if (letter) {
       length = LENGTHS[letter.toLowerCase()];
-      if (dots === 1) length *= 1.5; else if (dots === 2) length *= 1.75;
+      if (mark === "3") length *= 2 / 3; else if (mark === ".") length *= 1.5; else if (mark === "..") length *= 1.75;
     }
     if (length === undefined) return undefined;
     last = length;
