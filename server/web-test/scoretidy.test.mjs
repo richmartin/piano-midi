@@ -1,7 +1,7 @@
 // Hairpins that make no sense are left out of what is drawn (web/scoretidy.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tidyHairpins } from "../web/scoretidy.js";
+import { tidyHairpins, staffBefore } from "../web/scoretidy.js";
 
 const wedge = (type, staff = 1, number = "") => `<direction placement="below"><direction-type><wedge type="${type}"${number ? ` number="${number}"` : ""}/></direction-type><staff>${staff}</staff></direction>`;
 const note = '<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>';
@@ -38,4 +38,13 @@ test("a direction that is not a hairpin is never touched", () => {
   const xml = score(part("P1", words, wedge("stop"), note));
   const got = tidyHairpins(xml);
   assert.ok(got.xml.includes("risoluto") && got.dropped === 1);
+});
+
+test("the piano's hands are found below whatever is printed above them", () => {
+  const song = [{ id: "P1", name: "Singstimme", staves: 1 }, { id: "P2", name: "Pianoforte", staves: 2 }];
+  assert.equal(staffBefore(song, ["P2"]), 1);                        // the right hand is the page's second staff
+  assert.equal(staffBefore([{ id: "P1", name: "Piano", staves: 2 }], ["P1"]), 0);
+  assert.equal(staffBefore([{ id: "P2", name: "Violin", staves: 1 }, { id: "P1", name: "Piano", staves: 2 }], ["P1"]), 1);   // the Rieding, violin read
+  assert.equal(staffBefore([{ id: "P1", staves: 1 }, { id: "P2", staves: 1 }, { id: "P3", staves: 2 }], ["P3"]), 2);
+  assert.equal(staffBefore(undefined, ["P1"]), 0);
 });

@@ -4,7 +4,7 @@
 // sound in the browser: the piano is the only output.
 
 import { beatsLine, beatsGlyph } from "./bargrammar.js";
-import { tidyHairpins } from "./scoretidy.js";
+import { tidyHairpins, staffBefore } from "./scoretidy.js";
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $("#view");
@@ -1009,7 +1009,12 @@ const sheet = (() => {
     const paper = $("#sheet-paper");
     if (!paper || !cur || !cur.perf) return;
     const on = now().hands, all = cur.perf.hands;
-    paper.querySelectorAll("g.staff").forEach(s => s.classList.toggle("yours", all.length > 0 && all.includes(+s.dataset.n) && !on.includes(+s.dataset.n)));
+    // (a hand is numbered within the piano part; a staff on the page from the top, past any voice or violin above)
+    const above = staffBefore(cur.data.parts, cur.data.piano_parts);
+    paper.querySelectorAll("g.staff").forEach(s => {
+      const hand = +s.dataset.n - above;
+      s.classList.toggle("yours", all.length > 0 && all.includes(hand) && !on.includes(hand));
+    });
   }
 
   // --- correcting a bar ---------------------------------------------------------------------

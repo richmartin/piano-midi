@@ -42,3 +42,16 @@ export function tidyHairpins(xml) {
   });
   return { xml: out, dropped };
 }
+
+/** Where the piano's hands are printed. The performance numbers a hand within the piano part
+ *  (1 the upper staff, 2 the lower); the engraver numbers the staves of the whole page from the
+ *  top. With a voice or a violin printed above the piano, the right hand is the page's second
+ *  staff, not its first. Returns what to add to a hand to get its staff on the page. */
+export function staffBefore(parts, pianoParts) {
+  let before = 0;
+  for (const p of parts || []) {
+    if ((pianoParts || []).includes(p.id)) return before;
+    before += p.staves || 1;
+  }
+  return 0;
+}
