@@ -313,7 +313,7 @@ class MidiLibraryGenerator:
             raise FileNotFoundError(f"Input directory not found: {input_dir}")
         # The web player (web/ beside this script). --template-dir is accepted and ignored: the
         # old Jinja templates are gone, and scripts that still pass it keep working.
-        self.web_dir = pathlib.Path(__file__).resolve().parent / "web"
+        self.web_dir = pathlib.Path(__file__).resolve().parent / "server" / "web"
         if not (self.web_dir / "index.html").is_file():
             raise FileNotFoundError(f"The web player isn't at {self.web_dir}")
         
