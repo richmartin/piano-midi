@@ -441,3 +441,34 @@ body.chatting .ask-fab { opacity: 0; pointer-events: none; }
 .works.score-results .work { grid-template-columns: 78px 1fr auto auto; }
 .works.score-results .work .num { text-align: left; }
 .works .score .badge.learning { color: var(--brass-hi); font-size: 15px; }
+
+/* correcting a bar (the bar editor) */
+.sheet-controls .chip.edit[aria-pressed="true"] { background: var(--brass); border-color: var(--brass); color: var(--ebony); }
+.sheet-edit-note { flex-basis: 100%; margin: 0; color: var(--ivory-2); font-size: 15px; }
+.sheet-doubt { position: absolute; pointer-events: none; border-radius: 4px; box-shadow: 0 0 0 2px #b3261a inset; background: #b3261a14; }
+dialog.pencil {
+  width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 0;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--ebony-2); color: var(--ivory);
+  box-shadow: 0 30px 80px #000c;
+}
+dialog.pencil::backdrop { background: #0009; }
+.pencil-form { display: grid; gap: 14px; padding: 22px; }
+.pencil-form h2 { margin: 0; font: 400 26px var(--serif); }
+.pencil-form figure { margin: 0; }
+.pencil-form figcaption { font: 600 12px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.pencil-crop { position: relative; overflow: hidden; width: min(100%, 460px); aspect-ratio: 4 / 1; background: #f6f0e1; border-radius: 4px; }
+.pencil-crop img { position: absolute; max-width: none; height: auto; }
+.pencil-read { background: #f6f0e1; color: #1b1612; border-radius: 4px; padding: 6px 10px; min-height: 90px; width: min(100%, 460px); }
+.pencil-read svg { display: block; width: 100%; height: auto; max-height: 240px; }
+.pencil-staff { display: grid; gap: 4px; }
+.pencil-staff span { font: 600 12px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.pencil-staff input {
+  font: 17px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 10px 12px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--ebony); color: var(--ivory); width: 100%; box-sizing: border-box;
+}
+.pencil-staff input:focus { outline: 2px solid var(--brass); outline-offset: 1px; }
+.pencil-staff small, .pencil-quiet { color: var(--ivory-2); font-size: 14px; margin: 0; }
+.pencil-read .pencil-quiet { color: #6d6252; padding: 30px 0; text-align: center; }
+.pencil-warn { margin: 0; padding: 10px 12px; border-left: 3px solid var(--brass); background: var(--ebony-3); font-size: 15px; }
+.pencil-error { margin: 0; min-height: 1.3em; color: #ff9d8f; font-size: 15px; }
+.pencil-actions { display: flex; gap: 12px; justify-content: flex-end; }

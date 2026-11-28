@@ -459,3 +459,49 @@ def test_the_bookshelf_is_browsed_and_a_work_taken_from_it(d, monkeypatch):
     sid = ok(d, "score_import", item=works[0])["score"]["id"]
     now = ok(d, "shelf", path=["romantic", "schubert"])["items"][0]
     assert now["have"] == sid and now["have_state"] == "queued"            # on its way: not yet to be opened
+
+
+# --- correcting a bar (the editing is Saxy's barpencil; test_bars.py has the rest) ---------
+
+@pytest.fixture
+def pencil(d, monkeypatch):
+    import sys
+    from pianod import bars
+    monkeypatch.setattr(bars, "BIN", [sys.executable, os.path.join(os.path.dirname(__file__), "fake_barpencil.py")])
+    xml = '<score-partwise><part id="P1"><measure number="1">C4/w|C3/w</measure></part></score-partwise>'
+
+    def convert(path, kind, rec, workdir):
+        if not os.path.exists(os.path.join(workdir, "score.musicxml")):
+            open(os.path.join(workdir, "score.musicxml"), "w").write(xml)
+            os.makedirs(os.path.join(workdir, "pages"))
+            open(os.path.join(workdir, "pages", "1.png"), "wb").write(b"\x89PNG the page")
+            json.dump({"pages": 1, "kept": [1], "measures": [{"part": "P1", "number": 1, "page": 1, "bbox": [1, 2, 3, 4],
+                                                             "confidence": 0.3, "flags": ["unsure"]}]},
+                      open(os.path.join(workdir, "reading.json"), "w"))
+        rec["parts"] = [{"id": "P1", "name": "Piano", "staves": 2}]
+        return {"musicxml": "<score-partwise/>", "perform": PERFORM}
+    d.scores.convert = convert
+    sid = d.scores.add_upload("a.pdf", b"%PDF-1.4", {"title": "Für Elise"})["id"]
+    d.scores.step()
+    return sid
+
+
+def test_a_bar_is_read_previewed_and_written_by_command(d, pencil):
+    r = ok(d, "score_bar", id=pencil, part="P1", n="1")
+    assert r["staves"] == ["C4/w", "C3/w"] and r["print"]["doubtful"] and r["print"]["bbox"] == [1, 2, 3, 4]
+    assert ok(d, "score_bar_preview", id=pencil, part="P1", n="1", staves=["D4/w", "C3/w"])["staves"][0] == "D4/w"
+    r = ok(d, "score_bar_write", id=pencil, part="P1", n="1", staves=["D4/w", "C3/w"])
+    assert r["score"]["edited"] == [["P1", "1"]] and r["bar"]["staves"][0] == "D4/w"
+    bad = d.handle({"cmd": "score_bar_write", "id": pencil, "part": "P1", "n": "1", "staves": ["D4", "C3/w"]})
+    assert bad == {"ok": False, "error": "staff 1 adds up to 2 beats of 4", "code": "bad_bar"}     # barpencil's own words
+    assert d.handle({"cmd": "score_bar", "id": pencil, "part": "P1", "n": "7"})["code"] == "bad_ref"
+    assert "unknown field" in d.handle({"cmd": "score_bar", "id": pencil, "part": "P1", "bar": "1"})["error"]
+    assert "missing" in d.handle({"cmd": "score_bar", "id": pencil, "part": "P1"})["error"]
+    assert "pages" in ok(d, "score_sheet", id=pencil)["reading"]            # the page knows there is a print to crop
+
+
+def test_a_piano_without_the_bar_editor_says_so(d, pencil, monkeypatch):
+    from pianod import bars
+    monkeypatch.setattr(bars, "BIN", ["/nonexistent/barpencil"])
+    r = d.handle({"cmd": "score_bar", "id": pencil, "part": "P1", "n": "1"})
+    assert r == {"ok": False, "error": "the bar editor isn't installed on this piano (no barpencil)"}

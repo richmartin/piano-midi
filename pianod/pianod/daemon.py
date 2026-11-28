@@ -24,7 +24,7 @@ import socket
 import threading
 import time
 
-from . import (calibrate, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
+from . import (bars, calibrate, calibration, companion, history, library, pipeline, scores, shelf, sources, live, looper, midiio, network, observe, player,
                smf, store, web)
 
 LOG = logging.getLogger("pianod")
@@ -283,7 +283,7 @@ class Pianod:
             reply = self._handle_fresh(cmd, req)
         except (ValueError, OSError, looper.LooperError) as e:
             LOG.warning("%s failed: %s (%s)", cmd, e, _brief_req(req))
-            return {"ok": False, "error": str(e)}
+            return {"ok": False, "error": str(e), **({"code": e.code} if isinstance(e, bars.BarError) else {})}
         except KeyError as e:
             LOG.warning("%s failed: missing %s (%s)", cmd, e, _brief_req(req))
             return {"ok": False, "error": f"{cmd}: missing {e}"}
@@ -292,7 +292,8 @@ class Pianod:
             return {"ok": False, "error": f"{cmd}: {type(e).__name__}: {e}"}
         if cmd not in ("status", "composers", "works", "queue", "recordings", "calibrate_summary",
                        "net", "wifi_scan", "wifi_log", "companion", "pianists", "pianist_works", "collection",
-                       "favourites", "shelves", "observe", "history", "score_search", "scores", "score_sheet", "shelf", "shelf_refresh"):
+                       "favourites", "shelves", "observe", "history", "score_search", "scores", "score_sheet", "shelf", "shelf_refresh",
+                       "score_bar", "score_bar_preview"):
             self._push()
         return {"ok": True, **(reply or {})}
 
@@ -375,6 +376,17 @@ class Pianod:
         if cmd == "score_sheet":                    # the printed score and its performance's clock
             _only(req, "id")
             return self.scores.sheet(str(req["id"]))
+        if cmd == "score_bar":                      # one bar as text to retype (bars.py: Saxy's barpencil)
+            _only(req, "id", "part", "n")
+            return self.scores.bar(str(req["id"]), str(req["part"]), req["n"])
+        if cmd == "score_bar_preview":              # the bar as typed, engraved; nothing written
+            _only(req, "id", "part", "n", "staves")
+            return self.scores.bar_preview(str(req["id"]), str(req["part"]), req["n"], req["staves"])
+        if cmd == "score_bar_write":                # written into the score, which is performed again
+            _only(req, "id", "part", "n", "staves")
+            made = self.scores.bar_write(str(req["id"]), str(req["part"]), req["n"], req["staves"])
+            self._scores_changed()
+            return made
         if cmd == "score_remove":
             self.scores.remove(str(req["id"]))
             self._scores_changed()

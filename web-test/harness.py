@@ -16,7 +16,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "pianod"))
 port, data = int(sys.argv[1]), sys.argv[2]
 os.environ.update(PIANO_DATA=data, PIANO_WEB=os.path.join(HERE, "..", "web"), PIANO_HTTP=str(port))
 
-from pianod import daemon, web  # noqa: E402
+from pianod import bars, daemon, web  # noqa: E402
+
+bars.BIN = [sys.executable, os.path.join(HERE, "fake_barpencil.py")]
 from pianod.midiio import CollectOut  # noqa: E402
 
 BAR = 1500.0
@@ -58,12 +60,38 @@ d = daemon.Pianod(out=CollectOut(), midi_in=None)
 xml, perform = fixture()
 
 
+def png(w, h):
+    """A grey page with a darker band where bar 2 is: enough for the crop to be an image."""
+    import struct
+    import zlib
+    rows = b"".join(b"\0" + bytes(90 if 20 <= y < 100 and 310 <= x < 610 else 235 for x in range(w)) for y in range(h))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 def convert(path, kind, rec, workdir):
-    with open(os.path.join(workdir, "score.musicxml"), "w") as f:
-        f.write(xml)
+    """As the pipeline: a kept reading isn't read again (so a corrected bar stays corrected), and the
+    reading came from a page: where each bar is on it, and one bar the reader doubted."""
+    kept = os.path.join(workdir, "score.musicxml")
+    if not os.path.exists(kept):
+        with open(kept, "w") as f:
+            f.write(xml)
+        os.makedirs(os.path.join(workdir, "pages"), exist_ok=True)
+        with open(os.path.join(workdir, "pages", "1.png"), "wb") as f:
+            f.write(png(1240, 400))
+        with open(os.path.join(workdir, "reading.json"), "w") as f:
+            json.dump({"job": "omr-1", "pages": 1, "kept": [1], "measures": [
+                {"part": "P1", "number": i + 1, "page": 1, "bbox": [10 + 300 * i, 20, 300, 80],
+                 "confidence": 0.3 if i == 1 else 0.95, "flags": ["no voice reaches the bar line"] if i == 1 else []}
+                for i in range(4)]}, f)
+    with open(kept) as f:
+        now = f.read()
     rec["parts"] = [{"id": "P1", "name": "Piano", "staves": 2}]
     rec["piano_parts"] = ["P1"]
-    return {"musicxml": xml, "perform": perform}
+    return {"musicxml": now, "perform": perform}
 
 
 d.scores.convert = convert

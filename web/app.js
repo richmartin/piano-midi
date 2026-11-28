@@ -3,6 +3,8 @@
 // something goes to pianod's API (/api/, which murdoch passes through to the Pi). There is no
 // sound in the browser: the piano is the only output.
 
+import { beatsLine } from "./bargrammar.js";
+
 const $ = (sel, el = document) => el.querySelector(sel);
 const view = $("#view");
 
@@ -55,6 +57,16 @@ async function api(cmd, args = {}) {
   }
   if (!r.ok) toast(r.error || "That didn't work", true);
   return r.ok ? r : null;
+}
+
+// The same, for a caller that shows a refusal in its own place: {ok, error, code?, ...}.
+async function ask(cmd, args = {}) {
+  try {
+    const res = await fetch(`api/${cmd}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args) });
+    return await res.json();
+  } catch {
+    return { ok: false, error: "The piano isn't answering" };
+  }
 }
 
 function connect() {
@@ -653,7 +665,7 @@ const sheet = (() => {
     if (!data || !$("#sheet-paper")) { if ($("#sheet-paper")) { $("#sheet-sub").textContent = "This score can't be shown."; $("#sheet-paper").innerHTML = ""; } return; }
     const perf = data.performance;
     cur = { id, data, perf, want: { transpose: 0, speed: 1, hands: perf ? perf.hands.slice() : [] }, drawn: null,
-            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true };
+            bars: [], els: new Map(), lit: new Set(), bar: -1, follow: true, edit: false };
     $("#sheet-title").textContent = data.title;
     $("#sheet-sub").textContent = [data.composer, perf && perf.style === "literal" ? "played exactly as written" : perf ? "played with expression" : null,
       perf && perf.tempo ? `${Math.round(perf.tempo)} beats a minute` : null].filter(Boolean).join(" · ");
@@ -686,7 +698,10 @@ const sheet = (() => {
         <span class="sheet-value" id="speed-value">${pct === 100 ? "As written" : pct + "%"}</span>
         <button class="chip step" id="speed-up" aria-label="Faster" ${pct >= 200 ? "disabled" : ""}>+</button>
       </div>
-      <label class="sheet-group sheet-follow"><input type="checkbox" id="sheet-follow" ${cur.follow ? "checked" : ""}> Turn the pages</label>`;
+      <label class="sheet-group sheet-follow"><input type="checkbox" id="sheet-follow" ${cur.follow ? "checked" : ""}> Turn the pages</label>
+      ${cur.data.correctable ? `<button class="chip edit" id="sheet-edit" aria-pressed="${cur.edit}">Correct a bar</button>` : ""}
+      ${cur.edit ? `<p class="sheet-edit-note" id="sheet-edit-note">${doubtLine()} Choose a bar on the page to retype it.</p>` : ""}`;
+    if ($("#sheet-edit")) $("#sheet-edit").onclick = () => { cur.edit = !cur.edit; controls(); doubts(); };
     $("#sheet-play").onclick = () => {
       if (loaded()) return api("toggle");
       const w = cur.want, args = { ids: [cur.id] };
@@ -750,11 +765,14 @@ const sheet = (() => {
     paper.onclick = e => {
       for (const m of paper.querySelectorAll("g.measure")) {
         const r = m.getBoundingClientRect();
-        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) return seekTo(m.dataset.n);
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6) {
+          return cur.edit ? pencil(partAt(m, e.clientY), m.dataset.n) : seekTo(m.dataset.n);
+        }
       }
     };
     cur.els.clear(); cur.lit.clear(); cur.bar = -1;
     shade();
+    doubts();
   }
 
   // The hand the piano leaves out is drawn lighter: those notes are the player's own.
@@ -763,6 +781,144 @@ const sheet = (() => {
     if (!paper || !cur || !cur.perf) return;
     const on = now().hands, all = cur.perf.hands;
     paper.querySelectorAll("g.staff").forEach(s => s.classList.toggle("yours", all.length > 0 && all.includes(+s.dataset.n) && !on.includes(+s.dataset.n)));
+  }
+
+  // --- correcting a bar ---------------------------------------------------------------------
+  // A page Zeus read can have a bar wrong. With "Correct a bar" on, the bars the reader doubted are
+  // outlined and a bar opens for retyping instead of playing from it. The editing is Saxy's barpencil
+  // behind pianod (score_bar, score_bar_preview, score_bar_write); this is only its face here.
+  const doubted = () => {
+    const done = new Set((cur.data.edited || []).map(e => e.join("\n")));
+    return ((cur.data.reading || {}).doubtful || []).filter(d => !done.has(d.join("\n")));
+  };
+  function doubtLine() {
+    if (!cur.data.reading) return "";
+    const n = doubted().length;
+    return n === 0 ? "No bars are in doubt." : n === 1 ? "1 bar was hard to read (outlined)." : `${n} bars were hard to read (outlined).`;
+  }
+  function doubts() {
+    const paper = $("#sheet-paper");
+    if (!paper || !cur || !cur.printed) return;
+    paper.querySelectorAll(".sheet-doubt").forEach(d => d.remove());
+    if (!cur.edit) return;
+    const p = paper.getBoundingClientRect();
+    for (const [part, n] of doubted()) {
+      const g = cur.printed.get(String(n));
+      if (!g) continue;
+      const r = g.getBoundingClientRect(), d = document.createElement("div");
+      d.className = "sheet-doubt"; d.dataset.n = String(n); d.dataset.part = part;
+      d.style.cssText = `left:${r.left - p.left}px;top:${r.top - p.top - 6}px;width:${r.width}px;height:${r.height + 12}px`;
+      paper.append(d);
+    }
+  }
+  // Which part a click in a bar is on: the nearest staff, and the part that staff belongs to.
+  function partAt(measure, y) {
+    const parts = cur.data.parts || [];
+    let best = null, gap = Infinity;
+    measure.querySelectorAll("g.staff").forEach(s => {
+      const r = s.getBoundingClientRect(), d = Math.abs((r.top + r.bottom) / 2 - y);
+      if (d < gap) { gap = d; best = +s.dataset.n; }
+    });
+    let first = 1;
+    for (const p of parts) { if (best && best < first + (p.staves || 1)) return p.id; first += p.staves || 1; }
+    return (cur.data.piano_parts || [])[0] || (parts[0] || {}).id;
+  }
+
+  let tk2 = null;                              // a second engraver, for the one bar in the editor
+  async function engraveBar(box, musicxml) {
+    try {
+      await engraver();
+      tk2 = tk2 || new verovio.toolkit();
+      tk2.setOptions({ scale: 55, pageWidth: 1100, pageHeight: 60000, adjustPageHeight: true, adjustPageWidth: true, header: "none", footer: "none", svgViewBox: true });
+      if (!tk2.loadData(musicxml)) throw new Error("not drawn");
+      box.innerHTML = tk2.renderToSVG(1);
+    } catch { box.innerHTML = `<p class="pencil-quiet">The bar could not be drawn.</p>`; }
+  }
+
+  const LOSES = { slurs: "slurs", "grace notes": "grace notes", articulations: "articulations", ornaments: "ornaments", fingerings: "fingerings", lyrics: "words", beams: "its beaming" };
+  async function pencil(part, n) {
+    if (!cur || !part || document.querySelector("dialog.pencil")) return;
+    const mine = cur, id = cur.id;
+    const bar = await ask("score_bar", { id, part, n: String(n) });
+    if (cur !== mine) return;
+    if (!bar.ok) return toast(bar.code === "bar_unwritable" ? `Bar ${n} can’t be retyped here yet: ${bar.error}` : bar.error || "That didn't work", true);
+    const info = (cur.data.parts || []).find(p => p.id === part) || {};
+    const label = i => bar.staves.length === 2 ? handName(i + 1) : bar.staves.length === 1 ? "The bar" : `Staff ${i + 1}`;
+    const voices = (bar.loses || []).filter(l => l.what === "voice");
+    const lost = (bar.loses || []).filter(l => l.what !== "voice").map(l => LOSES[l.what] || l.what);
+    const pr = bar.print && ((cur.data.reading || {}).kept || []).includes(bar.print.page) ? bar.print : null;
+    const dlg = document.createElement("dialog");
+    dlg.className = "pencil";
+    dlg.setAttribute("aria-labelledby", "pencil-title");
+    dlg.innerHTML = `<form method="dialog" class="pencil-form">
+      <h2 id="pencil-title">Bar ${esc(String(n))}${info.name && (cur.data.parts || []).length > 1 ? ` · ${esc(info.name)}` : ""}</h2>
+      ${pr ? `<figure id="pencil-print"><figcaption>As printed</figcaption><div class="pencil-crop"><img alt="Bar ${esc(String(n))} on the printed page" src="api/score_page/${encodeURIComponent(id)}/${pr.page}.png"></div></figure>` : ""}
+      <figure><figcaption id="pencil-read-cap">As read</figcaption><div id="pencil-read" class="pencil-read"></div></figure>
+      ${bar.print && bar.print.flags.length ? `<p id="pencil-why" class="pencil-quiet">Why it was doubted: ${esc(bar.print.flags.join("; "))}.</p>` : ""}
+      ${voices.length ? `<p id="pencil-loses" class="pencil-warn">This bar has more than one voice on a staff. Retyping it here would delete the others, so it can’t be corrected here yet.</p>`
+        : lost.length ? `<p id="pencil-loses" class="pencil-warn">Applying keeps the notes you type and the bar’s dynamics and pedal marks, but drops its ${esc(lost.join(", "))}.</p>` : ""}
+      ${bar.staves.map((t, i) => `<label class="pencil-staff"><span>${label(i)}</span>
+        <input type="text" id="pencil-staff-${i + 1}" value="${esc(t)}" autocomplete="off" autocapitalize="off" spellcheck="false" ${voices.length ? "disabled" : ""}>
+        <small id="pencil-beats-${i + 1}">${esc(beatsLine(t, bar.meter))}</small></label>`).join("")}
+      <p class="pencil-quiet pencil-hint">Notes as C4 Db5 F#3, a rest as r, a chord as [C4 E4 G4]; the length after a slash: /w /h /q /e /s /t, a dot or two; ~ ties on.</p>
+      <p id="pencil-error" class="pencil-error" role="alert"></p>
+      <div class="pencil-actions"><button type="button" class="btn" id="pencil-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="pencil-apply" ${voices.length ? "disabled" : ""}>Apply</button></div></form>`;
+    document.body.append(dlg);
+    const q = sel => dlg.querySelector(sel), fields = [...dlg.querySelectorAll(".pencil-staff input")];
+    const typed = () => fields.map(f => f.value.trim());
+    dlg.addEventListener("close", () => dlg.remove());
+    q("#pencil-cancel").onclick = () => dlg.close();
+    if (pr) {                                   // the page scaled and moved so the frame shows the bar, with a margin
+      const img = q("#pencil-print img"), [x, y, w, h] = pr.bbox, mx = w * 0.06, my = h * 0.18;
+      img.onload = () => {
+        const X = Math.max(0, x - mx), Y = Math.max(0, y - my), W = Math.min(img.naturalWidth - X, w + 2 * mx), H = Math.min(img.naturalHeight - Y, h + 2 * my);
+        q(".pencil-crop").style.aspectRatio = `${W} / ${H}`;
+        img.style.cssText = `width:${(img.naturalWidth / W) * 100}%;left:${(-X / W) * 100}%;top:${(-Y / H) * 100}%`;
+      };
+      img.onerror = () => q("#pencil-print").remove();
+    }
+    engraveBar(q("#pencil-read"), bar.musicxml);
+    let timer = 0, turn = 0;
+    fields.forEach((f, i) => (f.oninput = () => {
+      q(`#pencil-beats-${i + 1}`).textContent = beatsLine(f.value, bar.meter);
+      clearTimeout(timer);
+      timer = setTimeout(async () => {          // the bar as typed, drawn; a line that doesn't add up says why
+        const mineTurn = ++turn, r = await ask("score_bar_preview", { id, part, n: String(n), staves: typed() });
+        if (mineTurn !== turn || !dlg.isConnected) return;
+        q("#pencil-error").textContent = r.ok ? "" : r.error || "That didn't work";
+        if (r.ok) { q("#pencil-read-cap").textContent = "As you type it"; engraveBar(q("#pencil-read"), r.musicxml); }
+      }, 300);
+    }));
+    q("#pencil-apply").onclick = async () => {
+      clearTimeout(timer); turn++;
+      q("#pencil-apply").disabled = true;
+      const r = await ask("score_bar_write", { id, part, n: String(n), staves: typed() });
+      if (!dlg.isConnected) return;
+      q("#pencil-apply").disabled = false;
+      if (!r.ok) { q("#pencil-error").textContent = r.error || "That didn't work"; return; }
+      dlg.close();
+      toast("The bar now reads as you typed. The piano is learning it again.");
+      relearn(mine);
+    };
+    dlg.showModal();
+    (fields[0] || q("#pencil-cancel")).focus();
+  }
+
+  // After a correction the piano performs the score again; when it has, show the new page.
+  async function relearn(mine) {
+    const before = mine.data.performed, end = Date.now() + 120000;
+    while (cur === mine && Date.now() < end) {
+      const data = await ask("score_sheet", { id: mine.id });
+      if (cur !== mine) return;
+      if (data.ok && data.performed !== before) {
+        Object.assign(cur, { data, perf: data.performance, drawn: null });
+        controls();
+        await draw();
+        return;
+      }
+      await new Promise(r => setTimeout(r, 1000));
+    }
   }
 
   function seekTo(n) {

@@ -28,6 +28,7 @@ will come back to, "batch" for anything nobody is waiting on.
 from __future__ import annotations
 
 import io
+import logging
 import json
 import os
 import time
@@ -39,6 +40,8 @@ import zipfile
 
 from .performance import events, hands_of          # noqa: F401  (re-exported: the arithmetic on a reply)
 from .scores import PipelineError
+
+LOG = logging.getLogger("pianod")
 
 ZEUS_URL = os.environ.get("ZEUS_URL", "").rstrip("/")
 ZEUS_TOKEN = os.environ.get("ZEUS_TOKEN", "")
@@ -222,6 +225,36 @@ def _job(cap: str, rec: dict, submit, sleep, end: float, clock) -> dict:
         sleep(POLL)
 
 
+def _keep_reading(read: dict, workdir: str) -> None:
+    """What the bar editor needs of a reading, kept beside the score (reading.json, pages/<n>.png):
+    each bar's box on its page and how sure the reader was, and the pages themselves, which Zeus
+    keeps only as long as the job's artefacts. A page that can't be fetched is done without."""
+    kept = []
+    os.makedirs(os.path.join(workdir, "pages"), exist_ok=True)
+    for n, path in enumerate(read.get("pageImages") or [], 1):
+        try:
+            if not (isinstance(path, str) and path.startswith("/ai/v1/omr/jobs/")):
+                raise PipelineError(f"not a page of the reading: {path!r}")
+            _, png = _request("GET", path, raw=True)
+            if not png.startswith(b"\x89PNG"):
+                raise PipelineError("not a PNG")
+            tmp = os.path.join(workdir, "pages", f"{n}.png.tmp")
+            with open(tmp, "wb") as f:
+                f.write(png)
+            os.replace(tmp, tmp[:-4])
+            kept.append(n)
+        except (PipelineError, JobGone) as e:
+            LOG.warning("page %d of the reading wasn't kept: %s", n, e)
+    measures = [{k: m.get(k) for k in ("part", "number", "page", "bbox", "confidence", "flags")}
+                for m in read.get("measures") or [] if isinstance(m, dict)]
+    tmp = os.path.join(workdir, "reading.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"job": read.get("_job"), "pages": read.get("pages"), "pageDpi": read.get("pageDpi"),
+                   "kept": kept, "measures": measures, "realised": read.get("realised") or [],
+                   "warnings": [str(w) for w in read.get("warnings") or []][:10]}, f)
+    os.replace(tmp, tmp[:-4])
+
+
 def _musicxml(path: str, kind: str, rec: dict, workdir: str, sleep, end, clock) -> str:
     kept = os.path.join(workdir, "score.musicxml")
     if os.path.exists(kept):
@@ -239,7 +272,8 @@ def _musicxml(path: str, kind: str, rec: dict, workdir: str, sleep, end, clock) 
         q = read.get("quality") or {}
         if q.get("measures") and (q.get("low") or 0) / q["measures"] > DOUBTFUL:
             rec["warning"] = "doubtful reading: some bars may be wrong"
-        rec["reading"] = {k: q.get(k) for k in ("measures", "low") if k in q}
+        rec["reading"] = {**{k: q.get(k) for k in ("measures", "low") if k in q}, "pages": read.get("pages")}
+        _keep_reading(read, workdir)
     else:
         xml = unpack_mxl(data) if kind == "mxl" else data.decode("utf-8", "replace")
     parts_of(xml)                                  # a score at all? (raises, before Zeus is asked)

@@ -391,3 +391,33 @@ Two shelves, kept apart on purpose: **recordings** (MIDI of someone's playing, t
   already on the piano (`have`, `have_state`). `score_import` takes one; `shelf_refresh` gathers again.
 - **In the web player**: "Bookshelf" (`#/scores`): the periods, search across the sources, what is on
   the piano, and importing a file; `#/shelf/<period>/<composer>/<shelf>` are the shelves.
+- **One name per composer** (`shelf_data.py`, `place`, `merge`): initials find their person by family
+  name, first letter and birth year, among the library's composers, `shelf_data.PEOPLE`, or a full
+  name another source gave ("S. Joplin" joins "Scott Joplin"); spellings that rule can't reach are
+  listed (`SPELLINGS`). What the source said is kept (`composer_raw`), and a kept list is filed again
+  on every start, so the names improve without asking the sources again.
+
+## Correcting a misread bar: the bar editor, shared with Saxy (bars.py, 2026-11-28)
+
+- **One implementation, Saxy's.** The bar grammar (`C4/q [E4 G4]/h r/q`, one line a staff), reading a
+  bar into it and splicing a retyped bar back into the MusicXML are Saxy's `barpencil`: a Go package
+  and CLI in the saxy repo (`backend/barpencil`), agreed with the Saxy agent 2026-11-28. pianod shells
+  out to it (`bars.ask`): strict JSON on stdin, JSON on stdout, exit 1 with `{error:{code,message}}`
+  for a refusal (`bad_bar`, `bad_ref`, `bar_unwritable`, `bad_score`). The binary is built from a
+  pinned saxy commit and sits at `pianod/bin/barpencil` (not in git); without it the page doesn't
+  offer the editor. The tests use stand-ins to the same contract (`pianod/tests/fake_barpencil.py`,
+  `web-test/fake_barpencil.py`); the grammar's own tests are Saxy's.
+- **What pianod keeps of a reading** (pipeline `_keep_reading`): `reading.json` (Zeus's omr job, each
+  bar's box on its page, the reader's confidence and its reasons) and `pages/<n>.png` (Zeus keeps the
+  page images only as long as the job's artefacts). `score.musicxml` is the reading as corrected so
+  far, `score.asread.musicxml` what Zeus first read, `sheet.musicxml` Zeus's marked copy of what it
+  last performed (the one the page draws: the notes' ids point into it).
+- **Commands**: `score_bar {id, part, n}` (the staves as text, the meter, a one-bar score to engrave,
+  `loses`, and `print`: page, box, confidence, flags), `score_bar_preview {…, staves}` (the bar as
+  typed; nothing written), `score_bar_write {…, staves}` (written, noted in `edited`, and the score
+  performed again; it stays playable meanwhile). `GET /api/score_page/<id>/<n>.png` is a page of the
+  print. A bar whose rewrite would delete a second voice is refused until barpencil can keep voices.
+- **On the page**: "Correct a bar" outlines the bars read with confidence under 0.6 and makes a click
+  open the bar instead of playing from it: the bar as printed (the page image cropped by its box), as
+  read, a field for each hand with the beats adding up as you type (`web/bargrammar.js`, a port of
+  Saxy's barGrammar.ts), the editor's own words when a line doesn't add up, Apply and Cancel.

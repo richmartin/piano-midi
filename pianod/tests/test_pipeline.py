@@ -49,6 +49,7 @@ class FakeZeus:
         self.gone = set(gone)
         self.calls = []
         self.down = 0                # calls that fail as an outage before Zeus is back
+        self.pages_gone = False
         self.marked = None           # the id-bearing score artefact, when Zeus has one
 
     def __call__(self, method, path, data=None, ctype="application/json", priority="deferred", raw=False):
@@ -57,6 +58,10 @@ class FakeZeus:
             self.down -= 1
             raise pipeline.Outage("can't reach Zeus: refused")
         cap = path.split("/")[3]
+        if path.endswith(".png"):
+            if self.pages_gone:
+                raise pipeline.JobGone(path)
+            return 200, b"\x89PNG page " + path.rsplit("-", 1)[-1].encode()
         if path.endswith("/score.musicxml"):
             if self.marked is None:
                 raise pipeline.JobGone(path)
@@ -73,7 +78,11 @@ class FakeZeus:
             out["error"] = "no staves found on any page"
         if state == "done":
             out["result"] = self.perform if cap == "perform" else {
-                "musicxml": self.xml, "parts": [], "quality": self.quality, "pages": 3}
+                "musicxml": self.xml, "parts": [], "quality": self.quality, "pages": 2, "pageDpi": 300,
+                "pageImages": [f"/ai/v1/omr/jobs/{job}/page-1.png", f"/ai/v1/omr/jobs/{job}/page-2.png"],
+                "measures": [{"part": "P1", "number": 1, "page": 1, "bbox": [10, 20, 300, 80], "confidence": 0.4,
+                              "flags": ["no voice reaches the bar line"], "implicit": False, "printedNumber": "1"}],
+                "realised": [], "warnings": ["read twice"]}
         return 200, out
 
     def posts(self, cap):
@@ -235,3 +244,28 @@ def test_the_score_with_note_ids_is_the_one_kept_for_the_page(zeus, tmp_path):
     zeus.marked = None                              # the artefact already swept: the ids would point nowhere
     out, _, _ = convert(tmp_path, "b.xml", zeus.xml.encode())
     assert 'id="zn1"' not in out["musicxml"] and "scoreNoteId" not in out["perform"]["notes"][0]
+
+
+def test_the_reading_keeps_its_pages_and_where_each_bar_is(zeus, tmp_path):
+    """For the bar editor: the page images (they don't outlive the job at Zeus), each bar's box and
+    how sure the reading was, and the job, which Zeus can be asked about for 14 days."""
+    _, rec, work = convert(tmp_path, "input.pdf", b"%PDF-1.4 scan")
+    reading = json.loads((work / "reading.json").read_text())
+    assert reading["job"] == "omr-1" and reading["pages"] == 2 and reading["pageDpi"] == 300
+    assert reading["measures"] == [{"part": "P1", "number": 1, "page": 1, "bbox": [10, 20, 300, 80], "confidence": 0.4,
+                                    "flags": ["no voice reaches the bar line"]}]
+    assert (work / "pages" / "1.png").read_bytes() == b"\x89PNG page 1.png"
+    assert (work / "pages" / "2.png").read_bytes() == b"\x89PNG page 2.png"
+    assert reading["kept"] == [1, 2] and rec["reading"]["pages"] == 2
+
+
+def test_pages_zeus_no_longer_has_dont_stop_the_score(zeus, tmp_path):
+    zeus.pages_gone = True
+    out, rec, work = convert(tmp_path, "input.pdf", b"%PDF-1.4 scan")
+    assert out["perform"]["notes"] and json.loads((work / "reading.json").read_text())["kept"] == []
+    assert not (work / "pages" / "1.png").exists()
+
+
+def test_a_notation_file_has_no_reading(zeus, tmp_path):
+    _, _, work = convert(tmp_path, "input.musicxml", zeus.xml.encode())
+    assert not (work / "reading.json").exists()

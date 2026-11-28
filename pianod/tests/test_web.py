@@ -83,3 +83,18 @@ def test_saxy_may_call_from_the_browser(base):
     req = urllib.request.Request(f"{base}/api/clock", headers={"Origin": "https://elsewhere.example"})
     with urllib.request.urlopen(req, timeout=5) as r:
         assert "Access-Control-Allow-Origin" not in r.headers
+
+
+def test_a_page_of_the_print_is_served_and_nothing_else_from_the_folder(base, d):  # noqa: F811
+    import os
+    folder = os.path.join(d.lib.root, "scores", "score-fur-elise", "pages")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "2.png"), "wb") as f:
+        f.write(b"\x89PNG the page")
+    with urllib.request.urlopen(f"{base}/api/score_page/score-fur-elise/2.png", timeout=5) as r:
+        assert r.headers["Content-Type"] == "image/png" and r.read() == b"\x89PNG the page"
+    for bad in ("score-fur-elise/9.png", "score-fur-elise/../../library.json", "score-fur-elise/reading.json",
+                "..%2F..%2Fx/1.png"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"{base}/api/score_page/{bad}", timeout=5)
+        assert e.value.code == 404

@@ -25,11 +25,12 @@ import threading
 import time
 import urllib.request
 
-from . import catalogue, performance, smf, sources, store
+from . import bars, catalogue, performance, smf, sources, store
 
 LOG = logging.getLogger("pianod")
 MAX_INPUT = 40 * 1024 * 1024            # a 100-page scan; anything bigger isn't a piano piece
 INPUTS = ("mid", "xml", "mxl", "musicxml", "pdf", "ly")
+DOUBT = 0.6                              # a bar read with less confidence than this is doubtful (as Saxy)
 UA = "pianod-score-browser/1 (a household piano; private use)"
 
 
@@ -44,6 +45,12 @@ def _download(url: str) -> bytes:
     if len(data) > MAX_INPUT:
         raise ValueError("that file is too big for a piano score")
     return data
+
+
+def _staves(staves) -> list[str]:
+    if not isinstance(staves, list) or not staves or not all(isinstance(t, str) for t in staves):
+        raise ValueError("staves is a list with one line of text for each staff of the bar")
+    return staves
 
 
 def _slug(text: str) -> str:
@@ -142,7 +149,10 @@ class Scores:
         return {"id": sid, "title": rec["title"], "composer": rec["composer"], "musicxml": xml,
                 "performance": performance.sheet(perform) if perform else None,
                 "parts": rec.get("parts") or [], "piano_parts": rec.get("piano_parts") or [],
-                "style": rec.get("style") or "musical", "tempo_scale": rec.get("tempo_scale") or 1.0}
+                "style": rec.get("style") or "musical", "tempo_scale": rec.get("tempo_scale") or 1.0,
+                # for the bar editor: which bars were doubted, which Rich has corrected, how many pages
+                "reading": self._doubts(sid), "edited": rec.get("edited") or [],
+                "correctable": self._correctable(sid, rec), "performed": rec.get("done")}
 
     def ready(self) -> list[dict]:
         with self.lock:
@@ -230,6 +240,89 @@ class Scores:
         self.wake.set()
         return dict(r)
 
+    @staticmethod
+    def _ours(r: dict, what: str) -> None:
+        if r.get("state") not in ("ready", "failed") or r.get("source") == "saxy" or not r.get("input") \
+                or r.get("input") == "mid":
+            raise ValueError(f"only a score the piano performed itself can be {what}")
+
+    # --- correcting a bar (bars.py: Saxy's barpencil does the editing) -------------------
+    def _reading(self, sid: str) -> tuple[str, str]:
+        """(the folder, the score as read and corrected so far) of a score whose bars can be corrected."""
+        with self.lock:
+            r = dict(self.items.get(sid) or {})
+        if not r:
+            raise ValueError(f"no such score {sid!r}")
+        self._ours(r, "corrected")
+        folder = os.path.join(self.dir, sid)
+        try:
+            with open(os.path.join(folder, "score.musicxml"), encoding="utf-8") as f:
+                return folder, f.read()
+        except OSError:
+            raise ValueError("there is no printed score for this one, only its performance") from None
+
+    def _printed(self, sid: str, folder: str, part: str, n) -> dict | None:
+        """Where the bar is on the page Zeus read, and how sure the reading was. A bar Rich has
+        corrected is no longer doubted."""
+        with self.lock:
+            edited = [part, str(n)] in ((self.items.get(sid) or {}).get("edited") or [])
+        for m in (store.read_json(os.path.join(folder, "reading.json"), None) or {}).get("measures") or []:
+            if m.get("part") == part and str(m.get("number")) == str(n) and m.get("bbox"):
+                sure = 1.0 if edited else float(m.get("confidence") or 0)
+                return {"page": m.get("page"), "bbox": m["bbox"], "confidence": sure, "doubtful": sure < DOUBT,
+                        "flags": [] if edited else [str(f) for f in m.get("flags") or []]}
+        return None
+
+    def _correctable(self, sid: str, rec: dict) -> bool:
+        try:
+            self._ours(rec, "corrected")
+        except ValueError:
+            return False
+        return bars.installed() and os.path.isfile(os.path.join(self.dir, sid, "score.musicxml"))
+
+    def _doubts(self, sid: str) -> dict | None:
+        """None for a score that came as a notation file (nothing was read from a page)."""
+        reading = store.read_json(os.path.join(self.dir, sid, "reading.json"), None)
+        if not reading:
+            return None
+        return {"pages": reading.get("pages") or 0, "kept": reading.get("kept") or [],
+                "doubtful": [[m.get("part"), str(m.get("number"))] for m in reading.get("measures") or []
+                             if float(m.get("confidence") or 0) < DOUBT]}
+
+    def bar(self, sid: str, part: str, n) -> dict:
+        """One bar of one part, as text to retype: the staves, the meter, a one-bar score to
+        engrave, what a rewrite would lose, and where it is on the page it was read from."""
+        folder, xml = self._reading(sid)
+        return {**bars.ask("measure", musicxml=xml, part=part, n=str(n)), "print": self._printed(sid, folder, part, n)}
+
+    def bar_preview(self, sid: str, part: str, n, staves) -> dict:
+        """The bar as typed, engraved, without writing anything."""
+        _, xml = self._reading(sid)
+        return bars.ask("preview", musicxml=xml, part=part, n=str(n), staves=_staves(staves))
+
+    def bar_write(self, sid: str, part: str, n, staves) -> dict:
+        """Write the bar as typed into the score and perform it again. What Zeus first read is
+        kept beside it (score.asread.musicxml)."""
+        staves = _staves(staves)
+        folder, xml = self._reading(sid)
+        lost = [x for x in bars.ask("measure", musicxml=xml, part=part, n=str(n)).get("loses") or []
+                if isinstance(x, dict) and x.get("what") == "voice"]
+        if lost:
+            raise ValueError("this bar has more than one voice on a staff; retyping it here would delete the others")
+        made = bars.ask("rewrite", musicxml=xml, part=part, n=str(n), staves=staves)
+        if not isinstance(made.get("musicxml"), str) or not made["musicxml"].strip():
+            raise OSError("the bar editor returned no score")
+        first = os.path.join(folder, "score.asread.musicxml")
+        if not os.path.exists(first):
+            store.write_bytes(first, xml.encode("utf-8"))
+        store.write_bytes(os.path.join(folder, "score.musicxml"), made["musicxml"].encode("utf-8"))
+        with self.lock:
+            r = self.items[sid]
+            if [part, str(n)] not in r.setdefault("edited", []):
+                r["edited"].append([part, str(n)])
+            self._save()
+        return {"bar": made.get("bar"), "score": self.refresh(sid)}
+
     def refresh(self, sid: str, style: str | None = None, tempo_scale: float | None = None,
                 piano_parts: list | None = None) -> dict:
         """Perform it again: a different style or speed, other parts, or simply Zeus's current way
@@ -237,9 +330,7 @@ class Scores:
         playable as it was until the new performance is in."""
         with self.lock:
             r = self.items.get(sid) or {}
-            if r.get("state") not in ("ready", "failed") or r.get("source") == "saxy" or not r.get("input") \
-                    or r.get("input") == "mid":
-                raise ValueError("only a score the piano performed itself can be performed again")
+            self._ours(r, "performed again")
             if style is not None:
                 if style not in ("musical", "literal"):
                     raise ValueError("style is musical or literal")

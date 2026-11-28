@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import queue
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,7 +36,7 @@ COMMANDS = {"status", "play", "toggle", "pause", "resume", "stop", "next", "prev
             "panic", "fav", "favourites", "queue", "shelves", "collection", "sync", "history", "companion",
             "scores", "score_search", "score_import", "score_upload", "score_add", "score_retry", "score_refresh", "score_reimport", "score_sheet",
             "transpose", "speed", "hands", "shelf", "shelf_refresh",
-            "score_remove"}
+            "score_bar", "score_bar_preview", "score_bar_write", "score_remove"}
 MAX_BODY = 60 * 1024 * 1024            # a 40 MB score, base64
 # POST paths that aren't a command's own name
 ROUTES = {"events": "live", "events/cancel": "live_cancel"}
@@ -90,6 +91,8 @@ def make_handler(d, data_dir: str):
                 return self._json(d.state())
             if path == "/api/events":
                 return self._events()
+            if path.startswith("/api/score_page/"):
+                return self._score_page(path[len("/api/score_page/"):])
             if WEB_ROOT:
                 return self._static(path)
             self._json({"ok": False, "error": "not found"}, 404)
@@ -142,6 +145,21 @@ def make_handler(d, data_dir: str):
         def _send_event(self, msg):
             self.wfile.write(b"data: " + json.dumps(msg, separators=(",", ":")).encode() + b"\n\n")
             self.wfile.flush()
+
+        def _score_page(self, rel):
+            """/api/score_page/<score id>/<n>.png: a page of the print as Zeus read it, for the bar editor."""
+            m = re.fullmatch(r"(score-[a-z0-9-]+)/(\d{1,4})\.png", rel)
+            full = os.path.join(data_dir, "scores", m.group(1), "pages", m.group(2) + ".png") if m else ""
+            if not m or not os.path.isfile(full):
+                return self._json({"ok": False, "error": "not found"}, 404)
+            with open(full, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
 
         def _static(self, path):
             # library.json and the MIDI files are the Pi's mirror; the rest is the web player.
