@@ -42,6 +42,18 @@ DEFAULTS = {
     "mr": 0.100,               # not yet measured: a guess from the Gnossienne's re-strikes
 }
 L_CC = 0.048                   # pedals, unless measured: assumed to move like the dampers
+# The sustain pedal, where the calibration did not time it. Measured on this piano 2026-11-29 from
+# its own pedal sensor, five times each: reported down 61-68 ms after it was sent, up 82-87 ms.
+L_CC_DOWN, L_CC_UP = 0.065, 0.085
+# A change of pedal (up, and down again to catch the new harmony) is written by a player for a
+# piano whose dampers fall at once: Zeus writes the two 90 ms apart. On this piano the pedal's
+# sensor then reported it up for only about 55 ms (measured), and the dampers never settled on the
+# strings: Rich heard the pedal as down throughout, every harmony blurred into the next. So the
+# pedal stays up at least this long before it goes down again, and a key let go while it waits is
+# held until the pedal has it. Not measured (there is no microphone): chosen, and judged by ear.
+PEDAL_UP_MIN = 0.25
+PEDAL_CATCH = 0.03             # a key held for the late pedal is let go this long after it is down
+PEDAL_BRIEF = 0.08             # a pedal that, put down late, would be up again this soon is left out
 MIN_VELOCITY = 12              # every key sounded at 12 when held long enough
 RESTRIKE_LATE = 0.060          # a key struck again sooner than it can manage may land this late, no later
 TOP_VELOCITY = 100             # sent harder than this, the piano plays no louder (measured, and
@@ -73,8 +85,8 @@ class Calibration:
         self.keys = {int(k): {**DEFAULTS, **v} for k, v in (keys or {}).items()}
         self.l_cc = l_cc
         # the sustain pedal, measured from its own echo: lifting the dampers and dropping them
-        self.l_cc_down = l_cc if l_cc_down is None else l_cc_down
-        self.l_cc_up = l_cc if l_cc_up is None else l_cc_up
+        self.l_cc_down = L_CC_DOWN if l_cc_down is None else l_cc_down
+        self.l_cc_up = L_CC_UP if l_cc_up is None else l_cc_up
         self.info = info or {}             # when, which mic: whatever the run recorded
         self.adapt = None                  # adapt.Adapt: what playing has taught since (the daemon sets it)
 
@@ -154,7 +166,8 @@ class Calibration:
     def render(self, events: list[Event], loudness: Callable[[int], float]) -> list[Sent]:
         """Sound-time events -> send-time events. `loudness` maps a file velocity to the
         sensor velocity wanted; 0 means don't play the note."""
-        end = events[-1].time if events else 0.0
+        events = lifted(events)
+        end = max((e.time for e in events), default=0.0)
         notes: list[list] = []                       # [key, t_on, t_off, ov, pedal]
         open_: dict[int, list] = {}
         pedal = False                                # the sustain pedal, in sound time
@@ -259,3 +272,43 @@ def file_loudness(events: list[Event], volume: int, fit: bool = True) -> Callabl
         return max(1.0, FLOOR + (max(FLOOR, min(120.0, v)) - FLOOR) * factor)
 
     return loudness
+
+
+def lifted(events: list[Event]) -> list[Event]:
+    """The events with every change of the sustain pedal given time to damp (PEDAL_UP_MIN): the
+    pedal goes up when the music says and down again no sooner than the dampers need, and a key the
+    music lets go while the pedal is still on its way is held until the pedal has caught it."""
+    pedals = sorted((e for e in events if e.kind == "cc" and e.a == 64), key=lambda e: e.time)
+    moved: dict[int, float] = {}                 # id(a pedal-down) -> when it goes down instead
+    dropped: set[int] = set()
+    holds: list[tuple[float, float]] = []        # (when the music put the pedal down, when it is down)
+    up, i = None, 0
+    while i < len(pedals):
+        e = pedals[i]
+        if e.b < 64:
+            up = e.time
+        elif up is not None and e.time - up < PEDAL_UP_MIN:
+            late = up + PEDAL_UP_MIN
+            after = pedals[i + 1] if i + 1 < len(pedals) else None
+            if after is not None and after.b < 64 and after.time <= late + PEDAL_BRIEF:
+                dropped.update((id(e), id(after)))       # too brief to be worth a late pedal: it stays up
+                i += 2
+                continue
+            moved[id(e)] = late
+            holds.append((e.time, late))
+        i += 1
+    if not moved and not dropped:
+        return events
+    out: list[Event] = []
+    for e in events:
+        if id(e) in dropped:
+            continue
+        if id(e) in moved:
+            e = e._replace(time=moved[id(e)])
+        elif e.kind == "off":
+            for was, now in holds:
+                if was <= e.time <= now:
+                    e = e._replace(time=now + PEDAL_CATCH)
+                    break
+        out.append(e)
+    return out

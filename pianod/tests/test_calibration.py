@@ -346,3 +346,49 @@ class TestFigures:
         cal = Calibration()
         r = cal.render(ev, lambda v: 58.0)
         assert [(s.a, round(s.time + cal.l_on(s.a, s.b), 3)) for s in r if s.kind == "on"] == [(79, 22.326), (77, 22.372)]
+
+
+# --- a change of pedal is given time to damp (measured and heard on the grand, 2026-11-29) --------
+
+def _sustain(sent):
+    return [(round(s.sound, 3), s.b) for s in sent if s.kind == "cc" and s.a == 64]
+
+
+def test_a_quick_change_of_pedal_stays_up_long_enough_to_damp():
+    """Zeus changes the pedal with each new bass note: up as it is struck, down 90 ms later. On
+    this piano that left the dampers no time to fall and every harmony ran into the next."""
+    from pianod.calibration import PEDAL_UP_MIN, PEDAL_CATCH, lifted
+    ev = [Event("cc", 0.0, 64, 127), Event("on", 0.0, 36, 60), Event("off", 1.9, 36),
+          Event("cc", 2.0, 64, 0), Event("on", 2.0, 41, 60), Event("cc", 2.09, 64, 127),
+          Event("on", 2.1, 65, 60), Event("off", 2.2, 65),          # let go while the pedal is still coming
+          Event("off", 2.05, 41 + 12), Event("off", 3.5, 41),
+          Event("cc", 4.0, 64, 0)]
+    out = lifted(ev)
+    downs = [e.time for e in out if e.kind == "cc" and e.b >= 64]
+    assert downs == [0.0, 2.0 + PEDAL_UP_MIN]                        # the up is when the music says; the down waits
+    assert [e.time for e in out if e.kind == "cc" and e.b < 64] == [2.0, 4.0]
+    offs = {e.a: e.time for e in out if e.kind == "off"}
+    assert offs[65] == 2.0 + PEDAL_UP_MIN + PEDAL_CATCH              # held until the pedal has it
+    assert offs[36] == 1.9 and offs[41] == 3.5                       # the others as written
+    assert offs[53] == 2.05                                          # let go before the music's pedal: not the pedal's to keep
+    assert [e for e in out if e.kind == "on"] == [e for e in ev if e.kind == "on"]
+
+
+def test_a_change_that_already_leaves_time_is_not_touched_and_a_brief_pedal_is_left_out():
+    from pianod.calibration import lifted
+    slow = [Event("cc", 0.0, 64, 127), Event("cc", 1.0, 64, 0), Event("cc", 1.4, 64, 127), Event("cc", 3.0, 64, 0)]
+    assert lifted(slow) is slow
+    # down 90 ms after an up, and up again 150 ms after that: put down late it would be down for no time
+    brief = [Event("cc", 0.0, 64, 127), Event("cc", 1.0, 64, 0), Event("cc", 1.09, 64, 127), Event("cc", 1.24, 64, 0),
+             Event("on", 1.3, 60, 60), Event("off", 1.6, 60)]
+    assert [(e.time, e.b) for e in lifted(brief) if e.kind == "cc"] == [(0.0, 127), (1.0, 0)]
+
+
+def test_the_rendered_pedal_carries_the_change_and_its_measured_times():
+    cal = Calibration()
+    ev = [Event("cc", 0.0, 64, 127), Event("cc", 2.0, 64, 0), Event("cc", 2.09, 64, 127), Event("cc", 4.0, 64, 0),
+          Event("on", 2.0, 48, 60), Event("off", 3.0, 48)]
+    sent = [s for s in cal.render(ev, lambda v: 60) if s.kind == "cc"]
+    assert [(round(s.sound, 3), s.b) for s in sent] == [(0.0, 127), (2.0, 0), (2.25, 127), (4.0, 0)]
+    # sent early by what the pedal takes: 65 ms to go down, 85 ms to come up (measured on its own sensor)
+    assert [round(s.sound - s.time, 3) for s in sent] == [0.065, 0.085, 0.065, 0.085]
